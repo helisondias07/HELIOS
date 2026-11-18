@@ -167,6 +167,12 @@ test("ruído / fala incompleta não vira resposta longa", () => {
   const real = prompts.suggest(L([["them", "Why Shopify?"]]), { lang: "en", interview: true }).map((m) => m.content).join("\n");
   assert.doesNotMatch(real, /parece ruído/);
   assert.match(real, /PROIBIDO inventar/);
+  assert.match(real, /NÃO crie incidente/);
+  assert.match(real, /Checagem final antes de escrever/);
+  assert.doesNotMatch(real, /Pergunta comportamental: use SOMENTE/);
+  const beh = prompts.suggest(L([["them", "Tell me about a time you fixed a critical bug in production."]]), { lang: "en", interview: true }).map((m) => m.content).join("\n");
+  assert.match(beh, /Pergunta comportamental: use SOMENTE um caso que está escrito no Perfil/);
+  assert.match(real, /Não afirme ferramenta, processo, cliente/);
 });
 
 test("entrevista: 429 no modelo principal cai na hora para o Gemini, sem esperar retry", async () => {
@@ -184,7 +190,7 @@ test("entrevista: 429 no modelo principal cai na hora para o Gemini, sem esperar
     throw Object.assign(new Error("HTTP 429"), { status: 429 });
   };
   providers.geminiChat = async (opts) => {
-    calls.push({ p: "gemini", m: opts.model });
+    calls.push({ p: "gemini", m: opts.model, tries: opts.tries, timeoutMs: opts.timeoutMs });
     return "## Pergunta\nPT: x\n## Responda\nEN: I maintain more than ten stores.\nPT: y";
   };
   let r;
@@ -198,5 +204,7 @@ test("entrevista: 429 no modelo principal cai na hora para o Gemini, sem esperar
   assert.deepEqual(calls.map((c) => c.p), ["groq", "gemini"]);
   assert.equal(calls[0].tries, 1);
   assert.equal(calls[1].m, "gemini-flash-lite-latest");
+  assert.equal(calls[1].tries, 1);
+  assert.equal(calls[1].timeoutMs, 12000);
   assert.match(r.provider, /Gemini/);
 });

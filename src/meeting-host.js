@@ -275,9 +275,9 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     const plan = [];
     if (interview && !imageBase64) {
       // Entrevista: o modelo bom primeiro; se bater limite, cai na hora (sem esperar retry) para Gemini e só depois o rápido.
-      if (current.groq) plan.push({ p: "groq", m: current.llmModel, tries: 1 });
+      if (current.groq) plan.push({ p: "groq", m: current.llmModel, tries: 1, reasoning: "medium" });
       // gemini-2.5-flash (VISION_MODEL) respondeu 404 em 18/11 para esta chave; o modelo configurado responde.
-      if (current.gemini) plan.push({ p: "gemini", m: current.geminiModel });
+      if (current.gemini) plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000 });
       if (current.groq) plan.push({ p: "groq", m: current.fastModel, tries: 2 });
     } else if (imageBase64) {
       if (!current.gemini) throw new Error("A análise de tela usa o Gemini. Cole a chave em Ajustes.");
@@ -295,7 +295,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     for (const step of plan) {
       try {
         if (step.p === "groq") {
-          const text = await providers.groqChat({ key: current.groq, model: step.m, messages, maxTokens, temperature, onDelta, search, signal, ...(step.tries ? { tries: step.tries } : {}) });
+          const text = await providers.groqChat({ key: current.groq, model: step.m, messages, maxTokens, temperature, onDelta, search, signal, ...(step.tries ? { tries: step.tries } : {}), ...(step.reasoning ? { reasoning: step.reasoning } : {}) });
           return { text, provider: tag(`Groq · ${step.m.replace("openai/", "")}`) };
         }
         const text = await providers.geminiChat({
@@ -308,6 +308,8 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
           signal,
           maxTokens,
           temperature: temperature != null ? temperature : (imageBase64 ? 0.15 : undefined),
+          ...(step.tries ? { tries: step.tries } : {}),
+          ...(step.timeoutMs ? { timeoutMs: step.timeoutMs } : {}),
         });
         return { text, provider: tag("Gemini") };
       } catch (err) {
@@ -573,9 +575,9 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     });
     // Entrevista: resposta vem do perfil, não da web. Sem busca = 1ª palavra bem mais rápida.
     if (interview) {
-      const result = await chat(messages, { fast: false, interview: true, maxTokens: more ? 1400 : 1000, temperature: 0.2, onDelta: stream(rid), search: false });
+      const result = await chat(messages, { fast: false, interview: true, maxTokens: more ? 1400 : 1000, temperature: 0.1, onDelta: stream(rid), search: false });
       const sources = [prompts.getPersonal(), meetingText(lines), (lines || []).map((l) => l && l.text).join(" ")].join(" ");
-      const text = prompts.flagUnsupportedNumbers(result && result.text, sources);
+      const text = prompts.flagUnsupportedNumbers(String((result && result.text) || "").replace(/\bEN:\s*EN:/g, "EN:"), sources);
       rememberSuggestion(session && session.id, prompts.latestQuestion(lines), text);
       return { ...result, text };
     }

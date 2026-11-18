@@ -79,11 +79,11 @@ function keepSpeech(segments) {
   return (segments || []).filter((s) => !(s.no_speech_prob > 0.6 && s.avg_logprob < -0.8) && !(s.no_speech_prob > 0.85));
 }
 
-async function groqChat({ key, model, messages, maxTokens = 600, temperature = 0.4, onDelta = null, search = false, timeoutMs = 45000, tries = 3, signal }) {
+async function groqChat({ key, model, messages, maxTokens = 600, temperature = 0.4, onDelta = null, search = false, timeoutMs = 45000, tries = 3, reasoning = 'low', signal }) {
   const body = { model, messages, temperature, max_tokens: maxTokens };
   if (search && /gpt-oss/.test(model)) body.tools = [{ type: 'browser_search' }];
   if (onDelta) body.stream = true;
-  if (/gpt-oss/.test(model)) { body.reasoning_effort = 'low'; body.include_reasoning = false; }
+  if (/gpt-oss/.test(model)) { body.reasoning_effort = reasoning || 'low'; body.include_reasoning = false; }
   let res = await fetchRetry(`${GROQ}/chat/completions`, {
     method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   }, { timeoutMs, tries });
@@ -164,21 +164,21 @@ function toGemini(messages, imageBase64, { temperature, maxOutputTokens } = {}) 
   return body;
 }
 
-async function geminiGenerate({ key, model, body, onDelta = null, timeoutMs = 45000, signal }) {
+async function geminiGenerate({ key, model, body, onDelta = null, timeoutMs = 45000, tries = 3, signal }) {
   const action = onDelta ? 'streamGenerateContent?alt=sse' : 'generateContent';
   const res = await fetchRetry(`${GEMINI}/models/${encodeURIComponent(model)}:${action}`, {
     method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
-  }, { timeoutMs });
+  }, { timeoutMs, tries });
   if (!res.ok) throw await readErr(res);
   if (onDelta) return stripCites(await readGeminiSSE(res, (t) => onDelta(stripCites(t))));
   const j = await res.json();
   return stripCites((j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim());
 }
 
-async function geminiChat({ key, model, messages, imageBase64, search = false, onDelta = null, signal, maxTokens, temperature, timeoutMs = 45000 }) {
+async function geminiChat({ key, model, messages, imageBase64, search = false, onDelta = null, signal, maxTokens, temperature, timeoutMs = 45000, tries = 3 }) {
   const body = toGemini(messages, imageBase64, { temperature: temperature != null ? temperature : (imageBase64 ? 0.15 : undefined), maxOutputTokens: maxTokens });
   if (search) body.tools = [{ google_search: {} }];
-  return geminiGenerate({ key, model, body, onDelta, timeoutMs, signal });
+  return geminiGenerate({ key, model, body, onDelta, timeoutMs, tries, signal });
 }
 
 async function geminiTranscribe({ key, model, audio, mime, timeoutMs = 12000, signal }) {

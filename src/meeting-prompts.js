@@ -128,6 +128,7 @@ function interviewSuggest(lines, { myContext, lang, meeting, rollingSummary = ""
   const question = latestQuestion(lines);
   const noise = Boolean(question) && !/\?/.test(question) && question.replace(/[^\p{L}\s]/gu, " ").split(/\s+/).filter((w) => w.length > 2 && !/^(uh+|um+|hm+|hmm+|ah+|eh+|oh+|mhm+|aham)$/i.test(w)).length < 3;
   const small = noise || isSmallTalk(question);
+  const behavioral = /(tell me about a time|describe a (time|situation)|give me an example of a time|a time when you|have you ever (had|faced|dealt)|uma vez em que|me conta de uma vez|uma situação em que|exemplo de uma situação)/i.test(question);
   const prev = (previous || []).filter((p) => p && p.answer).slice(-3);
   const length = small
     ? "1 frase curta e simpática (é só conversa social, não é pergunta de entrevista)"
@@ -160,10 +161,11 @@ function interviewSuggest(lines, { myContext, lang, meeting, rollingSummary = ""
     "1. Responda SOMENTE a última pergunta indicada abaixo. Não responda perguntas antigas e não junte várias respostas numa só.",
     "2. Não repita frases nem exemplos das respostas já sugeridas listadas abaixo. Se a pergunta for um follow-up da resposta anterior, aprofunde com detalhe NOVO (como fiz, ferramenta, resultado), sem recontar a mesma história.",
     "3. Nunca raso: a resposta tem que fazer sentido sozinha, responder de verdade o que foi perguntado e trazer fatos concretos do Perfil (empresa, plataforma, número de lojas, projeto, ferramenta real) ligados à pergunta. Proibido frase genérica do tipo 'I am hardworking' ou resposta de uma linha sem conteúdo.",
-    "4. Pergunta comportamental (\"tell me about a time\", desafio, conflito, erro): estruture como situação, o que EU fiz e resultado, com um caso real do Perfil.",
+    "4. Pergunta comportamental (\"tell me about a time\", desafio, conflito, erro): estruture como situação, o que EU fiz e resultado usando um caso que ESTEJA no Perfil (ex.: migração Yamuna, campanhas de alto tráfego na Wake, pedidos por WhatsApp no Supfy). Se nenhum caso do Perfil servir, NÃO crie incidente: descreva como você costuma agir (\"When that happens, I usually...\") e, em Pontos de apoio, escreva \"PT: ⚠ Se tiver um caso real seu, conte ele aqui.\"",
     "5. Se a fala não for pergunta (comentário, explicação longa da vaga), sugira uma reação curta + 1 pergunta pertinente sobre o que foi dito.",
     "6. Se o perfil não comprovar algo, diga a verdade e mostre a experiência real mais próxima e como ela se transfere.",
-    "7. PROIBIDO inventar: número, percentual, tempo de carregamento, prazo (\"48 hours\"), quantidade de clientes, resultado, métrica, episódio específico ou tarefa que não esteja escrita no Perfil. Para exemplos, descreva COMO você costuma trabalhar (processo real) ou use os fatos do Perfil; resultado só de forma qualitativa. Os únicos números permitidos são os que aparecem no Perfil, nas notas ou na conversa.",
+    "7. Não afirme ferramenta, processo, cliente, integração específica (ex.: gateway de pagamento, staging, CI, backups) ou uso de inglês no trabalho que não esteja no Perfil. Na dúvida, fique no que o Perfil diz.",
+    "8. PROIBIDO inventar: número, percentual, tempo de carregamento, prazo (\"48 hours\"), quantidade de clientes, resultado, métrica, episódio específico ou tarefa que não esteja escrita no Perfil. Para exemplos, descreva COMO você costuma trabalhar (processo real) ou use os fatos do Perfil; resultado só de forma qualitativa. Os únicos números permitidos são os que aparecem no Perfil, nas notas ou na conversa.",
   ].join("\n");
   const prevBlock = prev.length
     ? `Respostas já sugeridas nesta entrevista (NÃO repetir):\n${prev.map((p, i) => `${i + 1}. Pergunta: ${String(p.question || "").slice(0, 160)}\n   Resposta: ${String(p.answer).replace(/\s+/g, " ").slice(0, 400)}`).join("\n")}`
@@ -187,7 +189,8 @@ function interviewSuggest(lines, { myContext, lang, meeting, rollingSummary = ""
         prevBlock,
         question ? `ÚLTIMA PERGUNTA a responder (detectada; pode ter erro de reconhecimento): """${question}"""` : "Ainda não há pergunta clara: sugira uma frase curta de abertura.",
         noise ? "A última fala parece ruído ou fala incompleta: sugira só uma frase curta e educada (ex.: pedir para repetir) e nada mais." : small ? "Isto é conversa social: responda curto e natural, sem pitch." : "",
-        small ? "" : "Lembrete final: só fatos do Perfil; nenhum número, métrica ou episódio inventado.",
+        behavioral ? "Pergunta comportamental: use SOMENTE um caso que está escrito no Perfil. Se o Perfil não descreve um incidente desse tipo, NÃO invente história, data, erro, alerta ou reação do time: responda com \"In my day-to-day, when that happens, I usually...\" descrevendo o processo real, e coloque em Pontos de apoio \"PT: ⚠ Se tiver um caso real seu, conte ele aqui.\"" : "",
+        small ? "" : "Checagem final antes de escrever: cada fato concreto da resposta (empresa, loja, cliente, segmento, ferramenta, integração, processo, incidente, número) precisa estar escrito no Perfil ou na conversa. Se não está, apague a frase ou troque por \"I usually...\" genérico. Melhor uma resposta um pouco menor e 100% verdadeira.",
         format,
       ].filter(Boolean).join("\n\n"),
     },

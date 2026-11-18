@@ -14,6 +14,7 @@ const { createSettings } = require("./settings-store");
 const { meetingBrowserOptions, applyMeetingProtection, closeMeetingWindow, mainBrowserOptions, applyMainWindowTheme } = require("./meeting-window");
 const { createMeetingsStore } = require("../server/index");
 const { registerMeeting } = require("./meeting-host");
+const { stopTestVoices } = require("./test-voices");
 const { createRendererGuard, guardIpcMain } = require("./ipc-guard");
 
 const rendererGuard = createRendererGuard(path.join(__dirname, "..", "renderer"));
@@ -296,6 +297,8 @@ function bootstrap() {
     app.on("second-instance", () => showMain());
     app.on("before-quit", () => {
       quitting = true;
+      // Fechou o HELIOS → nenhuma voz de teste (roteiro E2E) continua falando.
+      try { stopTestVoices(); } catch { /* sem vozes registradas */ }
       if (meetingHost) meetingHost.abortInflight();
     });
     app.on("window-all-closed", () => {

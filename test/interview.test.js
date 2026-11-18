@@ -201,11 +201,12 @@ test("entrevista: 429 no 120b espera só o retry-after curto e cai para o Gemini
     providers.geminiChat = ogm;
   }
   assert.equal(r.ok, true);
-  assert.deepEqual(calls.map((c) => c.p), ["groq", "gemini"]);
+  assert.deepEqual(calls.map((c) => c.p), ["groq", "groq", "gemini"]);
   assert.equal(calls[0].tries, 2);
-  assert.equal(calls[1].m, "gemini-flash-lite-latest");
-  assert.equal(calls[1].tries, 1);
-  assert.equal(calls[1].timeoutMs, 12000);
-  assert.equal(calls[1].noThinking, true);
+  assert.equal(calls[1].m, "qwen/qwen3.8-27b");
+  assert.equal(calls[2].m, "gemini-flash-lite-latest");
+  assert.equal(calls[2].tries, 1);
+  assert.equal(calls[2].timeoutMs, 12000);
+  assert.equal(calls[2].noThinking, true);
   assert.match(r.provider, /Gemini/);
 });

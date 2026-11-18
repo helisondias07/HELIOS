@@ -38,6 +38,7 @@ const MIN_AUDIO_BYTES = 2000;
 const tooSmall = (audio) => !audio || audio.length < MIN_AUDIO_BYTES;
 const VISION_MODEL = "gemini-2.5-flash";
 const LIVE_SHOT_MS = 4000;
+const INTERVIEW_ALT_MODEL = process.env.HELIOS_INTERVIEW_ALT_MODEL || "qwen/qwen3.8-27b";
 
 function voiceScreenPlan({ mockMode = false, hasGemini = false, captureScreen = false } = {}) {
   if (!captureScreen) return { capture: false, image: null, warn: "Contexto de tela desligado para esta reunião." };
@@ -279,6 +280,9 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
       // O 20b como reserva inventou fatos (time internacional, incidente no checkout), então ele fica por último.
       // Ordem: 120b (raciocínio baixo; se der 429 espera o retry-after curto, até 4 s) → Gemini (qualidade) → 20b.
       if (current.groq) plan.push({ p: "groq", m: current.llmModel, tries: 2, maxWait: 4000, reasoning: "low" });
+      // 18/11: o 120b esgotou a cota DIÁRIA (TPD 200k) nos testes; Gemini passou a dar timeout de 12 s.
+      // qwen3.8-27b (outra cota na Groq) respondeu em ~1,7 s sem inventar fatos → reserva principal da entrevista.
+      if (current.groq && INTERVIEW_ALT_MODEL && INTERVIEW_ALT_MODEL !== current.llmModel) plan.push({ p: "groq", m: INTERVIEW_ALT_MODEL, tries: 2, maxWait: 3000 });
       // gemini-2.5-flash (VISION_MODEL) respondeu 404 em 18/11 para esta chave; o modelo configurado responde.
       if (current.gemini) plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000, noThinking: true });
       if (current.groq) plan.push({ p: "groq", m: current.fastModel, tries: 1, reasoning: "low" });
@@ -318,6 +322,8 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
         return { text, provider: tag("Gemini") };
       } catch (err) {
         lastErr = err;
+        // diagnóstico no log do processo (sem chave): qual modelo falhou e por quê (TPM x TPD, timeout…)
+        console.warn(`[HELIOS] reserva: ${step.p}/${step.m || ""} falhou (${err && err.status}): ${String((err && err.message) || err).slice(0, 240)}`);
         if (signal && signal.aborted) break;
       }
     }

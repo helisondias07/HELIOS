@@ -48,7 +48,10 @@ async function fetchRetry(url, opts, { tries = 3, maxWait = 8000, timeoutMs = 60
 async function groqWarm({ key, signal }) {
   try {
     const res = await fetch(`${GROQ}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: signal ? AbortSignal.any([AbortSignal.timeout(5000), signal]) : AbortSignal.timeout(5000) });
-    await res.arrayBuffer().catch(() => {});
+    if (process.env.HELIOS_LIST_MODELS === '1') {
+      const j = await res.json().catch(() => null);
+      console.warn('[HELIOS] modelos Groq:', ((j && j.data) || []).map((m) => m.id).join(', '));
+    } else await res.arrayBuffer().catch(() => {});
     return res.ok;
   } catch { return false; }
 }

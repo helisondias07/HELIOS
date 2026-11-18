@@ -39,7 +39,9 @@
 ## Teste feito hoje (E2E real, sem você)
 - Conversa simulada com silêncios de 30–60 s entre as perguntas: voz da "recrutadora" no alto-falante (capturada pelo áudio do PC) e respostas do "candidato" no caminho do microfone. Todas as perguntas novas depois das pausas foram transcritas, traduzidas e ganharam sugestão. Evidências: `%TEMP%\helios-e2e\`.
 - Corrigido: pergunta parecida com a anterior ("can you tell me about X" depois de "about Y") era descartada como duplicata e não aparecia; agora só eco (microfone ouvindo o alto-falante) ou bloco repetido é descartado.
-- A voz de teste nunca é do HELIOS: o HELIOS não fala nada. O roteiro de teste morre junto quando o HELIOS fecha.
+- A voz de teste nunca é do HELIOS: o HELIOS não fala nada. O roteiro de teste morre junto quando o HELIOS fecha. Fechar o HELIOS também encerra qualquer voz de teste registrada.
+- Modelos hoje: a cota DIÁRIA do gpt-oss-120b (200 mil tokens) acabou com os testes da manhã. O HELIOS tenta o 120b e, no 429, cai na hora para o **qwen3.8-27b** (Groq, ~1–2 s, sem inventar nos testes). Depois Gemini e, por último, o 20b. Na resposta aparece qual modelo respondeu.
+- Se uma sugestão citar algo que você não fez (horário fixo, ferramenta, incidente), **não fale**; use "Mais" ou Alt+S de novo.
 
 ## Se algo falhar
 - **"Limite gratuito da IA"**: o HELIOS já cai sozinho para o Gemini e depois para o modelo rápido. Espere uns segundos e aperte Alt+S de novo; responda com a frase de segurança enquanto isso.

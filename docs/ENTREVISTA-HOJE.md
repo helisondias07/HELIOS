@@ -1,9 +1,10 @@
 # HELIOS na entrevista de hoje (18/11, 13:30 — Talent Works / LHX7966)
 
 ## Antes (12:45–13:15)
-1. Abra o HELIOS (atalho da área de trabalho ou `npm start` na pasta do repositório).
-2. **Ajustes**: confira se a chave da **Groq** aparece como definida (a do **Gemini** também, ela é a reserva). Opcional: "Bloco máximo de áudio" = **6 s** (hoje está em 9; os cortes por pausa já acontecem antes, então 6 só deixa o texto aparecer um pouco mais rápido).
-3. **Nova reunião → Preparação**:
+1. O HELIOS já fica **aberto** com a reunião **"Entrevista Talent Works - Web Shopify (13:30)"** pronta (perfil Entrevista RH, microfone + áudio do PC, aviso marcado). Abra ela na lista e clique **Iniciar** só na hora da call.
+   - Se o HELIOS estiver fechado: atalho **HELIOS Entrevista** na área de trabalho (ou `npm start` na pasta do repositório).
+2. **Ajustes**: chaves da **Groq** e do **Gemini** definidas. "Bloco máximo de áudio" já está em **6 s**.
+3. Se precisar criar outra: **Nova reunião → Preparação**:
    - Perfil: **Entrevista RH / Recrutador (EN)**.
    - Título: `Entrevista Talent Works - Web Shopify`.
    - Notas (opcional): cole as 3–4 perguntas que você quer fazer (média de horas, plataforma atual, PJ com quem, próximas etapas).
@@ -16,7 +17,8 @@
 
 ## Durante
 - **Transcrição + tradução**: cada fala em inglês aparece no painel com a tradução PT logo abaixo (cerca de 0,3 s depois do texto).
-- **Resposta sugerida**: quando ela terminar a pergunta, aperte **Alt+S** (ou Ctrl+Shift+S, ou o botão **Respostas**). Chega em 1–2 s:
+- **Resposta sugerida automática** (novo): quando a recrutadora termina uma **pergunta**, o HELIOS espera a frase fechar e sugere sozinho. No teste real: texto ~0,3 s depois da fala, tradução ~0,3–1,5 s, sugestão ~3–4 s (com reserva por limite: até ~10 s).
+- **Alt+S** (ou Ctrl+Shift+S, ou o botão **Respostas**) pede a sugestão na hora, para qualquer fala (comentário, pergunta que não terminou com "?"). Formato:
   - `Pergunta` — o que ela perguntou, em PT.
   - `Responda` — **EN:** a fala pronta para ler em voz alta, **PT:** a tradução (em cinza).
   - `Pontos de apoio` — fatos reais do seu perfil, caso ela aprofunde.
@@ -34,9 +36,14 @@
 - R$ 30/h está ok, sem negociar. Pergunta-chave: **média de horas por semana**.
 - Se o HELIOS sugerir algo que você não fez (história, cliente, ferramenta), **não fale**. Ele foi instruído a não inventar, mas confira sempre.
 
+## Teste feito hoje (E2E real, sem você)
+- Conversa simulada com silêncios de 30–60 s entre as perguntas: voz da "recrutadora" no alto-falante (capturada pelo áudio do PC) e respostas do "candidato" no caminho do microfone. Todas as perguntas novas depois das pausas foram transcritas, traduzidas e ganharam sugestão. Evidências: `%TEMP%\helios-e2e\`.
+- Corrigido: pergunta parecida com a anterior ("can you tell me about X" depois de "about Y") era descartada como duplicata e não aparecia; agora só eco (microfone ouvindo o alto-falante) ou bloco repetido é descartado.
+- A voz de teste nunca é do HELIOS: o HELIOS não fala nada. O roteiro de teste morre junto quando o HELIOS fecha.
+
 ## Se algo falhar
 - **"Limite gratuito da IA"**: o HELIOS já cai sozinho para o Gemini e depois para o modelo rápido. Espere uns segundos e aperte Alt+S de novo; responda com a frase de segurança enquanto isso.
-- **Sem transcrição**: confira se "Ouvindo" está ativo (Ctrl+Shift+R liga/pausa). Se a chamada estiver no celular, aproxime do microfone.
+- **Sem transcrição**: confira se "Ouvindo" está ativo (Ctrl+Shift+R liga/pausa). Se ainda assim nada aparecer, pause e ligue de novo (Ctrl+Shift+R duas vezes). Se a chamada estiver no celular, aproxime do microfone.
 - **App travado**: feche pela bandeja e abra de novo; a transcrição já salva fica no histórico.
 - **Plano B** (sempre à mão): `prep.md` com pitch PT/EN, respostas prováveis e frases prontas.
   - "Could you please repeat that a little more slowly?"

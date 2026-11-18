@@ -72,10 +72,12 @@ test("app: sugestão automática espera a recrutadora terminar de falar (pergunt
   assert.match(APP, /rec\.talking = \(\) =>/);
 });
 
-test("entrevista: failover rápido 120b → 20b → Gemini (Gemini levou 8–9 s no E2E real)", () => {
+test("entrevista: 120b espera retry-after curto (≤4 s), depois Gemini; 20b (inventou fatos no E2E) por último", () => {
   const host = fs.readFileSync(path.join(__dirname, "..", "src", "meeting-host.js"), "utf8");
-  const i120 = host.indexOf('plan.push({ p: "groq", m: current.llmModel, tries: 1, reasoning: "low" })');
-  const i20 = host.indexOf('plan.push({ p: "groq", m: current.fastModel, tries: 1, reasoning: "low" })');
+  const i120 = host.indexOf('plan.push({ p: "groq", m: current.llmModel, tries: 2, maxWait: 4000, reasoning: "low" })');
   const iGem = host.indexOf('plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000 })');
-  assert.ok(i120 > 0 && i20 > i120 && iGem > i20, "ordem do plano da entrevista");
+  const i20 = host.indexOf('plan.push({ p: "groq", m: current.fastModel, tries: 1, reasoning: "low" })');
+  assert.ok(i120 > 0 && iGem > i120 && i20 > iGem, "ordem do plano da entrevista");
+  const prov = fs.readFileSync(path.join(__dirname, "..", "src", "providers.js"), "utf8");
+  assert.match(prov, /tries, \.\.\.\(maxWait \? \{ maxWait \} : \{\}\) \}\);/);
 });

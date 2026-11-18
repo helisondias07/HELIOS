@@ -275,12 +275,13 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     const plan = [];
     if (interview && !imageBase64) {
       // Entrevista: o modelo bom primeiro; se bater limite, cai na hora (sem esperar retry) para Gemini e só depois o rápido.
-      // E2E real 18/11: 120b responde em ~2,4 s; quando bate o TPM, o Gemini levou 8–9 s (lento demais ao vivo).
-      // Ordem: 120b (raciocínio baixo = menos tokens/TPM e 1ª palavra mais cedo) → 20b (outra cota, ~1 s) → Gemini.
-      if (current.groq) plan.push({ p: "groq", m: current.llmModel, tries: 1, reasoning: "low" });
-      if (current.groq) plan.push({ p: "groq", m: current.fastModel, tries: 1, reasoning: "low" });
+      // E2E real 18/11: 120b responde em ~2,4 s, mas o TPM (8k/min) estoura depois de 1–2 sugestões seguidas.
+      // O 20b como reserva inventou fatos (time internacional, incidente no checkout), então ele fica por último.
+      // Ordem: 120b (raciocínio baixo; se der 429 espera o retry-after curto, até 4 s) → Gemini (qualidade) → 20b.
+      if (current.groq) plan.push({ p: "groq", m: current.llmModel, tries: 2, maxWait: 4000, reasoning: "low" });
       // gemini-2.5-flash (VISION_MODEL) respondeu 404 em 18/11 para esta chave; o modelo configurado responde.
       if (current.gemini) plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000 });
+      if (current.groq) plan.push({ p: "groq", m: current.fastModel, tries: 1, reasoning: "low" });
     } else if (imageBase64) {
       if (!current.gemini) throw new Error("A análise de tela usa o Gemini. Cole a chave em Ajustes.");
       const models = [VISION_MODEL, current.geminiModel].filter((name, i, all) => name && all.indexOf(name) === i);
@@ -297,7 +298,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     for (const step of plan) {
       try {
         if (step.p === "groq") {
-          const text = await providers.groqChat({ key: current.groq, model: step.m, messages, maxTokens, temperature, onDelta, search, signal, ...(step.tries ? { tries: step.tries } : {}), ...(step.reasoning ? { reasoning: step.reasoning } : {}) });
+          const text = await providers.groqChat({ key: current.groq, model: step.m, messages, maxTokens, temperature, onDelta, search, signal, ...(step.tries ? { tries: step.tries } : {}), ...(step.reasoning ? { reasoning: step.reasoning } : {}), ...(step.maxWait ? { maxWait: step.maxWait } : {}) });
           return { text, provider: tag(`Groq · ${step.m.replace("openai/", "")}`) };
         }
         const text = await providers.geminiChat({

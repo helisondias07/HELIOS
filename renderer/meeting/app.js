@@ -489,7 +489,11 @@ function makeRecorder(stream, ctx, analyserSrc, who) {
   an.fftSize = 1024;
   analyserSrc.connect(an);
   const buf = new Float32Array(an.fftSize);
-  const rec = { stopped: false, active: null, meter: null };
+  const rec = { stopped: false, active: null, meter: null, who };
+  rec.talking = () => {
+    const slot = rec.active;
+    return !!(slot && !rec.stopped && slot.voicedMs >= 200 && slot.silentMs < 700);
+  };
 
   stream.getAudioTracks().forEach((track) => {
     track.onended = () => {
@@ -596,11 +600,18 @@ function maybeAutoSuggest(line) {
   }
   armAuto(line.id);
 }
-function armAuto(lineId) {
+// A recrutadora ainda está falando (voz no bloco atual e sem pausa)? Então a pergunta pode não ter acabado.
+function speakerTalking() {
+  const who = state.session && state.session.captureSystem === false ? "me" : "them";
+  return state.recs.some((r) => r && r.who === who && typeof r.talking === "function" && r.talking());
+}
+function armAuto(lineId, since = Date.now()) {
   clearTimeout(state.autoTimer);
   state.autoTimer = setTimeout(() => {
     state.autoTimer = null;
     if (!state.recording || lineId <= state.autoAskedId) return;
+    // espera a frase fechar (no máximo 6 s a mais) para não responder meia pergunta
+    if (speakerTalking() && Date.now() - since < 6000) { armAuto(lineId, since); return; }
     if (state.aiBusy) { state.autoPending = true; return; }
     state.autoAskedId = lineId;
     diag("auto-suggest", { lineId });

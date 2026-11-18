@@ -175,7 +175,7 @@ test("ruído / fala incompleta não vira resposta longa", () => {
   assert.match(real, /Não afirme ferramenta, processo, cliente/);
 });
 
-test("entrevista: 429 no modelo principal cai na hora para o Gemini, sem esperar retry", async () => {
+test("entrevista: 429 no modelo principal cai na hora para o 20b e depois o Gemini, sem esperar retry", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "helios-interview-429-"));
   const { meetings, vault, handlers } = await setupHost(dir);
   await vault.setKey("groq", "gsk-test-interview");
@@ -201,10 +201,12 @@ test("entrevista: 429 no modelo principal cai na hora para o Gemini, sem esperar
     providers.geminiChat = ogm;
   }
   assert.equal(r.ok, true);
-  assert.deepEqual(calls.map((c) => c.p), ["groq", "gemini"]);
+  assert.deepEqual(calls.map((c) => c.p), ["groq", "groq", "gemini"]);
   assert.equal(calls[0].tries, 1);
-  assert.equal(calls[1].m, "gemini-flash-lite-latest");
+  assert.match(calls[1].m, /gpt-oss-20b/);
   assert.equal(calls[1].tries, 1);
-  assert.equal(calls[1].timeoutMs, 12000);
+  assert.equal(calls[2].m, "gemini-flash-lite-latest");
+  assert.equal(calls[2].tries, 1);
+  assert.equal(calls[2].timeoutMs, 12000);
   assert.match(r.provider, /Gemini/);
 });

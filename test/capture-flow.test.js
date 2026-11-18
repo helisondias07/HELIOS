@@ -65,3 +65,17 @@ test("silêncio longo não trava a escuta: blocos sem voz são descartados e o p
   assert.equal(L.shouldCut({ elapsedMs: 3000, maxMs: 6000, voicedMs: 1500, silentMs: 600 }), true);
   assert.match(APP, /slot\.timer = setTimeout\(\(\) => \{\s*if \(rec\.active === slot && !rec\.stopped\) rec\.active = spawnSlot\(\);/);
 });
+
+test("app: sugestão automática espera a recrutadora terminar de falar (pergunta em 2 blocos)", () => {
+  assert.match(APP, /function speakerTalking\(\)/);
+  assert.match(APP, /if \(speakerTalking\(\) && Date\.now\(\) - since < 6000\)/);
+  assert.match(APP, /rec\.talking = \(\) =>/);
+});
+
+test("entrevista: failover rápido 120b → 20b → Gemini (Gemini levou 8–9 s no E2E real)", () => {
+  const host = fs.readFileSync(path.join(__dirname, "..", "src", "meeting-host.js"), "utf8");
+  const i120 = host.indexOf('plan.push({ p: "groq", m: current.llmModel, tries: 1, reasoning: "low" })');
+  const i20 = host.indexOf('plan.push({ p: "groq", m: current.fastModel, tries: 1, reasoning: "low" })');
+  const iGem = host.indexOf('plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000 })');
+  assert.ok(i120 > 0 && i20 > i120 && iGem > i20, "ordem do plano da entrevista");
+});

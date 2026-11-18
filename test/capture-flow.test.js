@@ -1,0 +1,67 @@
+"use strict";
+// Fluxo real de entrevista multi-turno: toda fala nova da recrutadora, depois de qualquer pausa, vira linha e sugestão.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const L = require("../renderer/meeting/lineutil.js");
+
+const APP = fs.readFileSync(path.join(__dirname, "..", "renderer", "meeting", "app.js"), "utf8");
+
+test("pergunta parecida da mesma pessoa NÃO é descartada como duplicata", () => {
+  const prev = ["Hi Helison, can you hear me okay?", "Can you tell me about yourself?"];
+  assert.equal(L.isRepeat(prev, "Can you tell me about your Shopify experience?"), false);
+  assert.equal(L.isRepeat(prev, "Can you tell me about your experience with e-commerce maintenance?"), false);
+  assert.equal(L.isRepeat(["What is your availability during the week?"], "What is your availability to start?"), false);
+});
+
+test("bloco reenviado (mesma fala) continua deduplicado", () => {
+  assert.equal(L.isRepeat(["What is your availability during the week?"], "What is your availability during the week"), true);
+  assert.equal(L.isRepeat(["How are you today?"], "How are you today?"), true);
+});
+
+test("eco do alto-falante no microfone continua deduplicado (outra fonte)", () => {
+  assert.equal(L.isDuplicate(["Can you tell me about your experience with Shopify?"], "tell me about your experience with Shopify"), true);
+});
+
+test("detecta pergunta da recrutadora (EN/PT, inclusive em 2 blocos) e ignora resposta/ruído", () => {
+  for (const q of [
+    "Hi Helison, can you hear me okay?",
+    "Great. So, to start, can you tell me a little bit about yourself?",
+    "about your experience with Shopify?",
+    "Tell me about a time you had to fix a critical problem on a live store.",
+    "What is your availability during the week",
+    "Me conta, você já trabalhou com alguma loja de cosméticos?",
+    "Qual a sua disponibilidade de horário",
+  ]) assert.equal(L.looksLikeQuestion(q), true, q);
+  for (const a of ["I worked at Wake for three years.", "Okay, thank you.", "uh hmm", "", "Sure."]) {
+    assert.equal(L.looksLikeQuestion(a), false, a);
+  }
+});
+
+test("app: toda linha nova passa pela sugestão automática da entrevista (com espera da frase fechar)", () => {
+  assert.match(APP, /maybeAutoSuggest\(line\);/);
+  assert.match(APP, /function maybeAutoSuggest\(line\)[\s\S]*isInterviewSession\(\)/);
+  assert.match(APP, /AUTO_SETTLE_MS = \d{3,4}/);
+  // sugestão em andamento não engole a pergunta seguinte: fica pendente e roda ao terminar
+  assert.match(APP, /state\.autoPending = true/);
+  assert.match(APP, /if \(state\.autoPending\)/);
+  // Alt+S manual marca a pergunta como já atendida (sem resposta duplicada)
+  assert.match(APP, /function assist\(more = false\) \{\s*const lastId[\s\S]*state\.autoAskedId = lastId/);
+});
+
+test("app: dedupe separa eco (outra fonte) de repetição (mesma fonte)", () => {
+  assert.match(APP, /LineUtil\.isDuplicate\(prior\.filter\(\(l\) => l\.who !== who\)/);
+  assert.match(APP, /LineUtil\.isRepeat\(prior\.filter\(\(l\) => l\.who === who\)/);
+});
+
+test("app: diagnóstico do pipeline (bloco → STT → linha/descarte) fica registrado", () => {
+  for (const ev of ["slot", "stt", "dup", "line", "auto-suggest", "ai"]) assert.match(APP, new RegExp(`diag\\("${ev}"`));
+});
+
+test("silêncio longo não trava a escuta: blocos sem voz são descartados e o próximo gravador sempre abre", () => {
+  // o corte por tempo sempre reabre um slot; o corte por silêncio só ocorre depois de haver voz
+  assert.equal(L.shouldCut({ elapsedMs: 60000, maxMs: 6000, voicedMs: 0, silentMs: 60000 }), false);
+  assert.equal(L.shouldCut({ elapsedMs: 3000, maxMs: 6000, voicedMs: 1500, silentMs: 600 }), true);
+  assert.match(APP, /slot\.timer = setTimeout\(\(\) => \{\s*if \(rec\.active === slot && !rec\.stopped\) rec\.active = spawnSlot\(\);/);
+});

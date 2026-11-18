@@ -30,6 +30,24 @@
     });
   }
 
+  /** Mesma fonte repetindo a mesma fala (bloco reenviado): exige texto quase igual nos DOIS sentidos. */
+  function isRepeat(prev, text) {
+    const current = norm(text);
+    if (!current) return false;
+    const right = new Set(tokens(text));
+    const list = (Array.isArray(prev) ? prev : (prev ? [prev] : [])).slice(-LAST_N);
+    return list.some((item) => {
+      const other = norm(item);
+      if (!other) return false;
+      if (other === current) return true;
+      const left = new Set(tokens(item));
+      if (left.size < 4 || right.size < 4) return false;
+      let shared = 0;
+      for (const w of left) if (right.has(w)) shared += 1;
+      return shared / Math.max(left.size, right.size) >= 0.82;
+    });
+  }
+
   /** Remove palavras repetidas na borda entre dois blocos com sobreposição de ~400 ms. */
   function trimOverlap(prevText, nextText) {
     const nextRaw = String(nextText || '').trim();
@@ -163,10 +181,20 @@
     return lastThem && lastThem.lang === 'en' ? 'en' : 'pt';
   }
 
+  // Pergunta (EN/PT): termina em "?" ou abre com palavra interrogativa / pedido típico de entrevista.
+  const Q_OPEN = /^(?:(?:so|and|ok(?:ay)?|great|thanks|cool|perfect|alright|então|e|tá|ok)[,.!\s]+)*(?:what|why|how|when|where|who|which|whose|can|could|would|will|do|does|did|are|is|have|has|tell me|walk me|describe|explain|share|give me|talk about|o que|qual|quais|como|quando|onde|quem|por que|porque|pode|poderia|você|voce|me conta|me fala|fala um pouco|conta)\b/i;
+  function looksLikeQuestion(text) {
+    const t = String(text || '').trim();
+    if (!t || isNoise(t) || norm(t).split(' ').length < 3) return false;
+    if (/\?\s*$/.test(t)) return true;
+    const last = t.split(/(?<=[.!?])\s+/).filter(Boolean).pop() || t;
+    return Q_OPEN.test(last.trim()) || /\?/.test(t);
+  }
+
   const exported = {
     SILENCE_MS, OVERLAP_MS, norm, isDuplicate, trimOverlap, newSince, shownCursor, claimTranslate,
     isNoise, shouldCut, shouldCutVoice, shouldStartOverlap, extractVoiceQuestion, isVoiceQuestion,
-    enqueueStt, toProse, proseParts, shouldTranslate, replyLang,
+    enqueueStt, toProse, proseParts, shouldTranslate, replyLang, looksLikeQuestion, isRepeat,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   else root.LineUtil = exported;

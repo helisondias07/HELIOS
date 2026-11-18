@@ -9,7 +9,13 @@ const state = {
   view: "insights", last: null, lastCode: "", codeBlocks: [], cardOpen: false, transcriptOpen: false, notesOpen: false, codeOpen: false,
   voiceBusy: false, voiceQueued: "", armVoiceAsk: false, hearingMic: false, screenIv: null, screenBusy: false, sttBusy: 0,
   ended: false, notesDirtyTimer: null,
+  diag: [], aiBusy: false, autoTimer: null, autoAskedId: 0, autoPending: false,
 };
+// Diagnóstico do pipeline de áudio (anel curto, só em memória): bloco gravado → STT → linha / descarte.
+function diag(ev, data = {}) {
+  state.diag.push({ t: Date.now(), ev, ...data });
+  if (state.diag.length > 400) state.diag.shift();
+}
 
 const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fit = () => api.setHeight(Math.ceil($("root").getBoundingClientRect().height) + 4);
@@ -217,8 +223,20 @@ async function runAI(title, fn, { more = null, asked = "" } = {}) {
   paintAnswer("", true);
   const rid = ++state.rid;
   deltaHandlers.set(rid, (t) => paintAnswer(t, true));
-  const r = await fn(rid);
-  deltaHandlers.delete(rid);
+  state.aiBusy = true;
+  const t0 = Date.now();
+  let r;
+  try { r = await fn(rid); }
+  finally {
+    state.aiBusy = false;
+    deltaHandlers.delete(rid);
+  }
+  diag("ai", { title, ms: Date.now() - t0, ok: r && r.ok, provider: r && r.provider });
+  if (state.autoPending) {
+    state.autoPending = false;
+    const lastQ = [...state.lines].reverse().find((l) => LineUtil.looksLikeQuestion(l.text));
+    if (lastQ && lastQ.id > state.autoAskedId) setTimeout(() => armAuto(lastQ.id), 0);
+  }
   if (r.cancelled) return r;
   const text = r.ok ? (r.text || "—") : r.error;
   setAnswer(text, { title, more: r.ok ? more : null, asked });
@@ -247,6 +265,10 @@ function effectiveReplyLang() {
 }
 
 function assist(more = false) {
+  const lastId = state.lines.length ? state.lines[state.lines.length - 1].id : 0;
+  if (lastId > state.autoAskedId) state.autoAskedId = lastId;
+  clearTimeout(state.autoTimer);
+  state.autoTimer = null;
   const lang = effectiveReplyLang();
   return runAI("O que falar agora", (rid) => api.suggest(linesForAI(), lang, rid, more), {
     asked: "O que falar agora",
@@ -442,7 +464,7 @@ function enqueueChunk(blob, who, retry = false) {
   const key = sttKey(who);
   const packed = LineUtil.enqueueStt(sttQ[key], { blob, retry }, 4);
   sttQ[key] = packed.queue;
-  if (packed.dropped) toastOnce("A transcrição atrasou. Sigo com o trecho mais recente.");
+  if (packed.dropped) { diag("stt-drop", { who }); toastOnce("A transcrição atrasou. Sigo com o trecho mais recente."); }
   pumpStt(key);
 }
 async function pumpStt(who) {
@@ -494,6 +516,7 @@ function makeRecorder(stream, ctx, analyserSrc, who) {
     mr.onstop = () => {
       clearTimeout(slot.timer);
       const blob = chunks.length ? new Blob(chunks, { type: mr.mimeType || "audio/webm" }) : null;
+      diag("slot", { who, voicedMs: slot.voicedMs, ms: Date.now() - slot.startAt, bytes: blob ? blob.size : 0, sent: !!(slot.voicedMs >= 200 && blob) });
       if (slot.voicedMs >= 200 && blob) enqueueChunk(blob, who);
     };
     try {
@@ -560,10 +583,37 @@ function makeRecorder(stream, ctx, analyserSrc, who) {
   return rec;
 }
 
+// Entrevista: quando chega uma pergunta nova, espera a frase fechar (pode vir em 2 blocos) e sugere sozinho.
+const AUTO_SETTLE_MS = 1300;
+function maybeAutoSuggest(line) {
+  if (!state.recording || !isInterviewSession() || state.settings.autoSuggest === false) return;
+  // No viva-voz a fala do(a) entrevistador(a) chega pelo microfone; a resposta do candidato quase nunca é pergunta.
+  if (line.who !== "them" && state.session && state.session.captureSystem !== false) return;
+  if (!LineUtil.looksLikeQuestion(line.text)) {
+    // continuação de uma pergunta já agendada: reinicia a espera
+    if (state.autoTimer) armAuto(line.id);
+    return;
+  }
+  armAuto(line.id);
+}
+function armAuto(lineId) {
+  clearTimeout(state.autoTimer);
+  state.autoTimer = setTimeout(() => {
+    state.autoTimer = null;
+    if (!state.recording || lineId <= state.autoAskedId) return;
+    if (state.aiBusy) { state.autoPending = true; return; }
+    state.autoAskedId = lineId;
+    diag("auto-suggest", { lineId });
+    assist();
+  }, AUTO_SETTLE_MS);
+}
+
 async function handleChunk(blob, who = "them", retried = false, forcedId = 0) {
   if (state.discard) return;
   const id = forcedId || ++seq;
+  const t0 = Date.now();
   const r = await api.transcribe(await blob.arrayBuffer(), blob.type, who, currentLang());
+  diag("stt", { who, ms: Date.now() - t0, ok: r.ok, text: String(r.text || r.error || "").slice(0, 120), skipped: !!r.skipped, cancelled: !!r.cancelled, rate: !!r.rate });
   if (state.discard || r.cancelled) return;
   if (!r.ok && r.rate) {
     onRateLimit("transcrição");
@@ -585,9 +635,13 @@ async function handleChunk(blob, who = "them", retried = false, forcedId = 0) {
   const stitched = sameWhoPrev ? LineUtil.trimOverlap(sameWhoPrev.text, r.text) : r.text;
   if (!stitched || LineUtil.isNoise(stitched)) return;
 
-  const recent = state.lines.filter((l) => l.id < id).slice(-8).map((l) => l.text);
-  if (LineUtil.isDuplicate(recent, stitched)) {
+  // Eco (o microfone ouvindo o alto-falante) = outra fonte; repetição real = mesma fonte com quase o mesmo texto.
+  // Perguntas parecidas da recrutadora ("can you tell me about X / about Y") NÃO são duplicata.
+  const prior = state.lines.filter((l) => l.id < id).slice(-8);
+  const echo = LineUtil.isDuplicate(prior.filter((l) => l.who !== who).map((l) => l.text), stitched);
+  if (echo || LineUtil.isRepeat(prior.filter((l) => l.who === who).map((l) => l.text), stitched)) {
     // P0.3: nunca disparar voz em duplicata/eco acústico!
+    diag("dup", { who, text: stitched.slice(0, 120) });
     return;
   }
 
@@ -597,7 +651,9 @@ async function handleChunk(blob, who = "them", retried = false, forcedId = 0) {
   renderLine(line);
   persistLinesNow();
   queueTranslate(line);
-  // v0.3.1 — silêncio total: a escuta apenas transcreve; nada de cards automáticos.
+  diag("line", { who, id, lang: line.lang, text: stitched.slice(0, 120) });
+  // Entrevista: pergunta nova do(a) entrevistador(a) → sugestão automática (fora da entrevista, só transcreve).
+  maybeAutoSuggest(line);
   // Pergunta por voz só quando o microfone foi armado manualmente (#btnVoiceAsk).
   if (who === "me" && state.armVoiceAsk) maybeVoiceAsk(line.text);
 }

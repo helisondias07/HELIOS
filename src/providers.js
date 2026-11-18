@@ -27,7 +27,7 @@ function recordRate(url, res) {
 function getRate() { return JSON.parse(JSON.stringify(rate)); }
 
 // fetch com nova tentativa em 429/503 (limite do plano gratuito), respeitando retry-after
-async function fetchRetry(url, opts, { tries = 3, maxWait = 8000, timeoutMs = 60000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+async function fetchRetry(url, opts, { tries = 3, maxWait = 8000, timeoutMs = 60000, failFast = false, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   let res;
   const user = opts && opts.signal;
   for (let i = 0; i < tries; i++) {
@@ -38,6 +38,7 @@ async function fetchRetry(url, opts, { tries = 3, maxWait = 8000, timeoutMs = 60
     if (res.status !== 429 && res.status !== 503) return res;
     if (i === tries - 1) break;
     const ra = Number(res.headers.get('retry-after'));
+    if (failFast && !(ra > 0 && ra * 1000 <= maxWait)) break;
     await sleep(Math.min(maxWait, ra > 0 ? ra * 1000 : 1000 * (i * 2 + 1)));
   }
   return res;
@@ -86,12 +87,12 @@ async function groqChat({ key, model, messages, maxTokens = 600, temperature = 0
   if (/gpt-oss/.test(model)) { body.reasoning_effort = reasoning || 'low'; body.include_reasoning = false; }
   let res = await fetchRetry(`${GROQ}/chat/completions`, {
     method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
-  }, { timeoutMs, tries, ...(maxWait ? { maxWait } : {}) });
+  }, { timeoutMs, tries, ...(maxWait ? { maxWait, failFast: true } : {}) });
   if (res.status === 400 && (body.reasoning_effort || body.include_reasoning === false || body.tools)) {
     delete body.reasoning_effort; delete body.include_reasoning; delete body.tools;
     res = await fetchRetry(`${GROQ}/chat/completions`, {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
-    }, { timeoutMs, tries, ...(maxWait ? { maxWait } : {}) });
+    }, { timeoutMs, tries, ...(maxWait ? { maxWait, failFast: true } : {}) });
   }
   if (!res.ok) throw await readErr(res);
   if (onDelta) return stripCites(await readSSE(res, (t) => onDelta(stripCites(t))));
@@ -175,8 +176,17 @@ async function geminiGenerate({ key, model, body, onDelta = null, timeoutMs = 45
   return stripCites((j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim());
 }
 
-async function geminiChat({ key, model, messages, imageBase64, search = false, onDelta = null, signal, maxTokens, temperature, timeoutMs = 45000, tries = 3 }) {
+async function geminiChat({ key, model, messages, imageBase64, search = false, onDelta = null, signal, maxTokens, temperature, timeoutMs = 45000, tries = 3, noThinking = false }) {
   const body = toGemini(messages, imageBase64, { temperature: temperature != null ? temperature : (imageBase64 ? 0.15 : undefined), maxOutputTokens: maxTokens });
+  if (noThinking) {
+    body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    try {
+      return await geminiGenerate({ key, model, body, onDelta, timeoutMs, tries, signal });
+    } catch (err) {
+      if (!err || err.status !== 400) throw err;
+      delete body.generationConfig.thinkingConfig;
+    }
+  }
   if (search) body.tools = [{ google_search: {} }];
   return geminiGenerate({ key, model, body, onDelta, timeoutMs, tries, signal });
 }

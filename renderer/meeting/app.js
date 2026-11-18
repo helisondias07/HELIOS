@@ -222,16 +222,17 @@ async function runAI(title, fn, { more = null, asked = "" } = {}) {
   showAsked(asked);
   paintAnswer("", true);
   const rid = ++state.rid;
-  deltaHandlers.set(rid, (t) => paintAnswer(t, true));
-  state.aiBusy = true;
   const t0 = Date.now();
+  let firstAt = 0;
+  deltaHandlers.set(rid, (t) => { if (!firstAt) firstAt = Date.now(); paintAnswer(t, true); });
+  state.aiBusy = true;
   let r;
   try { r = await fn(rid); }
   finally {
     state.aiBusy = false;
     deltaHandlers.delete(rid);
   }
-  diag("ai", { title, ms: Date.now() - t0, ok: r && r.ok, provider: r && r.provider });
+  diag("ai", { title, ms: Date.now() - t0, firstMs: firstAt ? firstAt - t0 : null, ok: r && r.ok, provider: r && r.provider });
   if (state.autoPending) {
     state.autoPending = false;
     const lastQ = [...state.lines].reverse().find((l) => LineUtil.looksLikeQuestion(l.text));

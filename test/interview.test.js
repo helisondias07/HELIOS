@@ -190,7 +190,7 @@ test("entrevista: 429 no 120b espera só o retry-after curto e cai para o Gemini
     throw Object.assign(new Error("HTTP 429"), { status: 429 });
   };
   providers.geminiChat = async (opts) => {
-    calls.push({ p: "gemini", m: opts.model, tries: opts.tries, timeoutMs: opts.timeoutMs });
+    calls.push({ p: "gemini", m: opts.model, tries: opts.tries, timeoutMs: opts.timeoutMs, noThinking: opts.noThinking });
     return "## Pergunta\nPT: x\n## Responda\nEN: I maintain more than ten stores.\nPT: y";
   };
   let r;
@@ -206,5 +206,6 @@ test("entrevista: 429 no 120b espera só o retry-after curto e cai para o Gemini
   assert.equal(calls[1].m, "gemini-flash-lite-latest");
   assert.equal(calls[1].tries, 1);
   assert.equal(calls[1].timeoutMs, 12000);
+  assert.equal(calls[1].noThinking, true);
   assert.match(r.provider, /Gemini/);
 });

@@ -280,7 +280,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
       // Ordem: 120b (raciocínio baixo; se der 429 espera o retry-after curto, até 4 s) → Gemini (qualidade) → 20b.
       if (current.groq) plan.push({ p: "groq", m: current.llmModel, tries: 2, maxWait: 4000, reasoning: "low" });
       // gemini-2.5-flash (VISION_MODEL) respondeu 404 em 18/11 para esta chave; o modelo configurado responde.
-      if (current.gemini) plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000 });
+      if (current.gemini) plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000, noThinking: true });
       if (current.groq) plan.push({ p: "groq", m: current.fastModel, tries: 1, reasoning: "low" });
     } else if (imageBase64) {
       if (!current.gemini) throw new Error("A análise de tela usa o Gemini. Cole a chave em Ajustes.");
@@ -313,6 +313,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
           temperature: temperature != null ? temperature : (imageBase64 ? 0.15 : undefined),
           ...(step.tries ? { tries: step.tries } : {}),
           ...(step.timeoutMs ? { timeoutMs: step.timeoutMs } : {}),
+          ...(step.noThinking ? { noThinking: true } : {}),
         });
         return { text, provider: tag("Gemini") };
       } catch (err) {
@@ -578,7 +579,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     });
     // Entrevista: resposta vem do perfil, não da web. Sem busca = 1ª palavra bem mais rápida.
     if (interview) {
-      const result = await chat(messages, { fast: false, interview: true, maxTokens: more ? 1400 : 1000, temperature: 0.1, onDelta: stream(rid), search: false });
+      const result = await chat(messages, { fast: false, interview: true, maxTokens: more ? 1300 : 850, temperature: 0.1, onDelta: stream(rid), search: false });
       const sources = [prompts.getPersonal(), meetingText(lines), (lines || []).map((l) => l && l.text).join(" ")].join(" ");
       const text = prompts.flagUnsupportedNumbers(String((result && result.text) || "").replace(/\bEN:\s*EN:/g, "EN:"), sources);
       rememberSuggestion(session && session.id, prompts.latestQuestion(lines), text);

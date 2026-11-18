@@ -75,9 +75,29 @@ test("app: sugestão automática espera a recrutadora terminar de falar (pergunt
 test("entrevista: 120b espera retry-after curto (≤4 s), depois Gemini; 20b (inventou fatos no E2E) por último", () => {
   const host = fs.readFileSync(path.join(__dirname, "..", "src", "meeting-host.js"), "utf8");
   const i120 = host.indexOf('plan.push({ p: "groq", m: current.llmModel, tries: 2, maxWait: 4000, reasoning: "low" })');
-  const iGem = host.indexOf('plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000 })');
+  const iGem = host.indexOf('plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000, noThinking: true })');
   const i20 = host.indexOf('plan.push({ p: "groq", m: current.fastModel, tries: 1, reasoning: "low" })');
   assert.ok(i120 > 0 && iGem > i120 && i20 > iGem, "ordem do plano da entrevista");
   const prov = fs.readFileSync(path.join(__dirname, "..", "src", "providers.js"), "utf8");
-  assert.match(prov, /tries, \.\.\.\(maxWait \? \{ maxWait \} : \{\}\) \}\);/);
+  assert.match(prov, /tries, \.\.\.\(maxWait \? \{ maxWait, failFast: true \} : \{\}\) \}\);/);
+  assert.match(prov, /if \(failFast && !\(ra > 0 && ra \* 1000 <= maxWait\)\) break;/);
+});
+
+test("fetchRetry: 429 com retry-after longo não espera quando failFast; curto espera e tenta de novo", async () => {
+  const providers = require("../src/providers.js");
+  if (typeof providers.fetchRetry !== "function") return;
+  const og = global.fetch;
+  let n = 0;
+  const waits = [];
+  try {
+    global.fetch = async () => { n += 1; return new Response("{}", { status: 429, headers: { "retry-after": "20" } }); };
+    await providers.fetchRetry("https://x/y", {}, { tries: 2, maxWait: 4000, failFast: true, sleep: async (ms) => waits.push(ms) });
+    assert.equal(n, 1);
+    assert.deepEqual(waits, []);
+    n = 0;
+    global.fetch = async () => { n += 1; return new Response("{}", { status: n === 1 ? 429 : 200, headers: { "retry-after": "2" } }); };
+    const res = await providers.fetchRetry("https://x/y", {}, { tries: 2, maxWait: 4000, failFast: true, sleep: async (ms) => waits.push(ms) });
+    assert.equal(res.status, 200);
+    assert.deepEqual(waits, [2000]);
+  } finally { global.fetch = og; }
 });

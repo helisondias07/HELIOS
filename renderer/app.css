@@ -38,6 +38,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 button.primary { height: 44px; border-radius: 10px; border: 0; background: var(--helios-ouro); color: var(--helios-sobre-ouro); font: 600 14px var(--helios-fonte-ui); padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
 button.primary:hover { background: var(--helios-ambar); }
+button:disabled { opacity: .5; cursor: not-allowed; }
 button.secondary { height: 44px; border-radius: 10px; border: 1px solid var(--helios-brasa); background: var(--helios-basalto); color: var(--helios-marfim); font: 500 14px var(--helios-fonte-ui); padding: 0 16px; cursor: pointer; }
 button.ghost { height: 44px; border: 0; background: transparent; color: var(--helios-nevoa); cursor: pointer; }
 .empty { padding: 48px 16px; text-align: center; color: var(--helios-nevoa); }

@@ -511,19 +511,17 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     if (!current.groq && !current.gemini) return { result: { aviso: "Nenhuma chave no cofre." } };
     if (current.groq) {
       try {
-        await providers.groqChat({ key: current.groq, model: current.fastModel, messages: [{ role: "user", content: "Responda só: ok" }], maxTokens: 20 });
-        out.groq = "OK";
-      } catch (err) {
-        out.groq = friendlyError(err);
-      }
+        out.groq = await providers.groqWarm({ key: current.groq })
+          ? "Conexão/autenticação OK (sem inferência)"
+          : "Falha ao consultar catálogo (sem inferência)";
+      } catch { out.groq = "Falha ao consultar catálogo (sem inferência)"; }
     }
     if (current.gemini) {
       try {
-        await providers.geminiChat({ key: current.gemini, model: current.geminiModel, messages: [{ role: "user", content: "Responda só: ok" }] });
-        out.gemini = "OK";
-      } catch (err) {
-        out.gemini = friendlyError(err);
-      }
+        out.gemini = await providers.geminiWarm({ key: current.gemini })
+          ? "Conexão/autenticação OK (sem inferência)"
+          : "Falha ao consultar catálogo (sem inferência)";
+      } catch { out.gemini = "Falha ao consultar catálogo (sem inferência)"; }
     }
     return { result: out };
   }));

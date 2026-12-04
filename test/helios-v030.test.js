@@ -159,9 +159,9 @@ test("playbooks, checklist e exportação Markdown funcionam para todos os perfi
   assert.match(md, /Precisamos da PDP pronta/);
 });
 
-test("prompts de Consulta de Assunto (Alt+P) e Modo Código (Alt+C) seguem estrutura de 3 blocos", () => {
+test("prompts de Pesquisa (Alt+P) e Modo Código (Alt+C) seguem estrutura de 3 blocos", () => {
   const resMsgs = prompts.researchTopic([{ who: "them", text: "We use Scriban on Storefront SSR" }], "Scriban");
-  assert.match(resMsgs[0].content, /Definição:/);
+  assert.match(resMsgs[0].content, /O que é:/);
   assert.match(resMsgs[1].content, /Scriban/);
 
   const codeMsgs = prompts.liveCoding(

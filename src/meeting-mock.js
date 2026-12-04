@@ -70,18 +70,29 @@ function mockChat(messages) {
       "- EN: (demo) More than ten stores on Wake, plus Nuvemshop. (PT: mais de dez lojas na Wake, e Nuvemshop.)",
     ].join("\n");
   }
-  if (/Sugestão de fala AGORA/.test(user) || /sugere o que a pessoa pode falar/.test(system)) {
+  if (/Sugest.{1,2}o de fala AGORA/.test(user) || /sugere o que a pessoa pode falar/.test(system)) {
     return [
       "## O que falar agora",
-      "Posso resumir o recorte desta semana e o que ainda está aberto. Se fizer sentido, eu fico com o rascunho e devolvo na data que vocês citarem.",
+      "Posso resumir o recorte desta semana e o que ainda est\u00e1 em aberto.",
       "",
-      "## Dados reais pesquisados",
-      "- (demonstração) Sem busca real neste modo; em produção o HELIOS pesquisa fatos, números e regras na hora.",
-      "- (demonstração) Os dados citados viriam da busca em tempo real ou da transcrição.",
+      "## Pr\u00f3ximo passo",
+      "- Perguntar quem fica com o pr\u00f3ximo rascunho, se isso ainda estiver em aberto.",
     ].join("\n");
   }
   if (/pesquisa rapidamente um assunto/.test(system)) {
-    return "- O que é: (demonstração) Conceito técnico citado na conversa.\n- Ponto-chave: Reduz latência evitando reprocessamento desnecessário.\n- Como falar agora: Podemos validar esse ponto no escopo antes de fechar o prazo.";
+    return "- O que \u00e9: (demonstra\u00e7\u00e3o) Conceito citado na conversa.\n- Por que importa aqui: Pode ajudar a esclarecer o ponto discutido.\n- Pr\u00f3ximo passo: Confirmar se esse conceito se aplica ao caso.";
+  }
+  if (/Resumo curto e escane/.test(user)) {
+    return [
+      "## Fatos",
+      "- (demonstra\u00e7\u00e3o) O grupo quer fechar o recorte da semana.",
+      "## Decis\u00f5es",
+      "- (demonstra\u00e7\u00e3o) Nenhuma decis\u00e3o confirmada no exemplo.",
+      "## Pend\u00eancias",
+      "- (demonstra\u00e7\u00e3o) Dono e prazo do rascunho ainda est\u00e3o em aberto.",
+      "## Pr\u00f3ximos passos",
+      "- (demonstra\u00e7\u00e3o) Definir quem prepara o rascunho.",
+    ].join("\n");
   }
   if (/três parágrafos curtos: Fato/.test(user)) {
     return "Fato: o grupo quer fechar o recorte da semana.\nAberto: dono e prazo do rascunho, se alguém citar.\nSugestão: pergunte quem escreve o próximo texto e até quando.";

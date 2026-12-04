@@ -38,7 +38,7 @@ function syncSegs() {
   $("protBadge").classList.toggle("hidden", state.settings.protected === false);
   $("askInput").placeholder = mode === "livecoding"
     ? "Instrução para Código (Alt+C), termo (Alt+P) ou pergunta…"
-    : "Pergunte, digite um termo para Consultar (Alt+P) ou instrução…";
+    : "Pergunte ou pesquise um termo da reunião (Alt+P)…";
 }
 
 function setPhase(text, { live = false, err = false } = {}) {
@@ -927,10 +927,7 @@ function bind() {
   $("chipResearch").onclick = () => researchTopic();
   $("chipCode").onclick = () => { openCard(true); showCode(); };
   $("btnGenGuide").onclick = () => runLiveCode();
-  $("chipInsights").onclick = () => {
-    if (!state.last) runAI("Ajuda", (rid) => api.insights(linesForAI(), rid));
-    else showInsights();
-  };
+  $("chipInsights").onclick = () => runAI("Resumo", (rid) => api.summary(linesForAI(), rid));
   $("chipNotes").onclick = () => { openCard(true); showNotes(!state.notesOpen); };
   $("chipTranscript").onclick = () => { openCard(true); showTranscript(!state.transcriptOpen); };
   $("chipShot").onclick = screenAsk;

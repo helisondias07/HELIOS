@@ -56,6 +56,18 @@ async function groqWarm({ key, signal }) {
   } catch { return false; }
 }
 
+// Valida autenticação/acesso ao catálogo Gemini sem executar inferência.
+async function geminiWarm({ key, signal }) {
+  try {
+    const res = await fetch(`${GEMINI}/models`, {
+      headers: { 'x-goog-api-key': key },
+      signal: signal ? AbortSignal.any([AbortSignal.timeout(5000), signal]) : AbortSignal.timeout(5000),
+    });
+    await res.arrayBuffer().catch(() => {});
+    return res.ok;
+  } catch { return false; }
+}
+
 // ---------- Groq ----------
 async function groqTranscribe({ key, model, audio, mime, language, prompt = '', timeoutMs = 12000, signal }) {
   const fd = new FormData();
@@ -251,4 +263,4 @@ function cleanHallucination(text) {
   return t;
 }
 
-module.exports = { stripCites, readSSE, readGeminiSSE, getRate, fetchRetry, groqWarm, keepSpeech, groqTranscribe, groqChat, geminiGenerate, geminiChat, geminiTranscribe, geminiTts, toGemini, cleanHallucination, normLang, guessLang, ApiError };
+module.exports = { stripCites, readSSE, readGeminiSSE, getRate, fetchRetry, groqWarm, geminiWarm, keepSpeech, groqTranscribe, groqChat, geminiGenerate, geminiChat, geminiTranscribe, geminiTts, toGemini, cleanHallucination, normLang, guessLang, ApiError };

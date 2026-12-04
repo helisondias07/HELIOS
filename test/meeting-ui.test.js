@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { applyMeetingProtection, meetingBrowserOptions, closeMeetingWindow, mainBrowserOptions } = require("../src/meeting-window");
 const { createSettings } = require("../src/settings-store");
-const { suggest, ask } = require("../src/meeting-prompts");
+const { suggest, ask, researchTopic, summary } = require("../src/meeting-prompts");
 const { voiceScreenPlan, tooSmall, MIN_AUDIO_BYTES } = require("../src/meeting-host");
 const { cleanHallucination } = require("../src/providers");
 
@@ -77,8 +77,13 @@ test("janela principal é só reunião: preparação, histórico e ajustes", () 
   const app = read("renderer", "app.js");
   const mainPreload = read("src", "preload-main.cjs");
   assert.match(html, /Assistente de reuniões/);
-  assert.match(html, /Nova reunião/);
+  assert.match(html, /Iniciar reunião/);
   assert.match(app, /Avisei as outras pessoas/);
+  assert.match(app, /async function startQuickMeeting/);
+  assert.match(app, /consented: true/);
+  assert.match(app, /captureScreen: false/);
+  assert.match(app, /Personalizar antes/);
+  assert.match(app, /avisou os participantes/i);
   assert.match(app, /Contexto de tela desta reunião/);
   assert.doesNotMatch(html + app + mainPreload, /vagas|ditado|candidatura|caixa de entrada|Montar time/i);
   assert.doesNotMatch(mainPreload, /vagas:/);
@@ -91,6 +96,17 @@ test("prompts de reunião não tratam a tela como prova", () => {
   assert.doesNotMatch(sug + asked, /Ada questão|verdadeiro, verdadeiro, falso/i);
   assert.match(sug, /Sugestão/);
   assert.match(asked, /Não invente/);
+});
+
+test("respostas rápidas, pesquisa e resumo têm estrutura curta e clara", () => {
+  const sug = suggest([{ who: "them", text: "A conversão caiu doze por cento. O que você checaria?" }]).map((m) => m.content).join("\n");
+  const research = researchTopic([], "funil de checkout").map((m) => m.content).join("\n");
+  const recap = summary([{ who: "them", text: "Vamos revisar o funil na sexta." }]).map((m) => m.content).join("\n");
+  assert.match(sug, /até 2 frases curtas/);
+  assert.match(sug, /não desvie para código/);
+  assert.doesNotMatch(sug, /Dados reais pesquisados/);
+  assert.match(research, /Por que importa aqui/);
+  assert.match(recap, /## Fatos[\s\S]*## Decisões[\s\S]*## Pendências[\s\S]*## Próximos passos/);
 });
 
 test("tela só captura quando a sessão ligou o contexto", () => {

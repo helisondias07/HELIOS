@@ -51,15 +51,17 @@ test("Auto misto: linha EN do interlocutor traduz; linha PT não; Alt+S segue a 
   assert.match(app, /state\.settings\.meetingLang \|\| "auto"/);
 });
 
-test("Alt+S em EN devolve fala pronta em inglês + até 3 dados reais pesquisados; em PT, só português", () => {
+test("Alt+S devolve fala curta e próximo passo; em EN inclui tradução e em PT só português", () => {
   const en = prompts.suggest([{ who: "them", text: "What is your rate for this project?" }], { lang: "en" }).map((m) => m.content).join("\n");
   assert.match(en, /## O que falar agora/);
-  assert.match(en, /EN: <fala pronta em 1ª pessoa>/);
+  assert.match(en, /EN: <fala pronta em 1ª pessoa, até 2 frases curtas>/);
   assert.match(en, /PT: <tradução fiel em português>/);
-  assert.match(en, /## Dados reais pesquisados/);
+  assert.match(en, /## Próximo passo/);
+  assert.doesNotMatch(en, /## Dados reais pesquisados/);
   const pt = prompts.suggest([{ who: "them", text: "Qual o prazo para a PDP?" }], { lang: "pt" }).map((m) => m.content).join("\n");
   assert.match(pt, /## O que falar agora/);
-  assert.match(pt, /## Dados reais pesquisados/);
+  assert.match(pt, /## Próximo passo/);
+  assert.doesNotMatch(pt, /## Dados reais pesquisados/);
   assert.doesNotMatch(pt, /^EN: </m, "sugestão PT não pede bloco EN");
 });
 

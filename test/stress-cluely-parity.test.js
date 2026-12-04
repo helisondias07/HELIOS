@@ -174,12 +174,13 @@ test("busca em tempo real obrigatória: suggest, ask, research e livecode passam
   assert.ok(captured.every((c) => c.search === true), "todo handler de assistência deve pedir busca em tempo real");
 });
 
-test("suggest entrega fala pronta + dados reais pesquisados em 2 seções fixas", () => {
+test("suggest entrega fala curta e próximo passo em 2 seções fixas", () => {
   const msgs = prompts.suggest([{ who: "them", text: "What is your current rate limit?" }], { lang: "pt", withScreen: true });
   const blob = msgs.map((m) => m.content).join("\n");
   assert.match(blob, /## O que falar agora/);
-  assert.match(blob, /## Dados reais pesquisados/);
-  assert.match(blob, /busca em tempo real/);
+  assert.match(blob, /## Próximo passo/);
+  assert.match(blob, /Use busca só quando um dado externo for necessário/);
+  assert.doesNotMatch(blob, /## Dados reais pesquisados/);
   assert.match(blob, /Sugestão de fala AGORA/);
   assert.match(blob, /Não invente números, prazos, fontes ou empresas/);
 });

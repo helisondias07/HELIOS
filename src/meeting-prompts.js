@@ -224,26 +224,24 @@ function suggest(lines, { myContext, lang, meeting, rollingSummary = "", more = 
     : "Português do Brasil natural em 1ª pessoa, direto ao ponto, pronto para falar em voz alta (sem 'Claro!' nem preâmbulo).";
   const format = english
     ? [
-        "Formato exato (só estas 2 seções):",
+        "Formato exato, sem preâmbulo:",
         "## O que falar agora",
-        "EN: <fala pronta em 1ª pessoa>",
+        "EN: <fala pronta em 1ª pessoa, até 2 frases curtas>",
         "PT: <tradução fiel em português>",
-        "## Dados reais pesquisados",
-        "- <fato, métrica, número ou regra concreta que sustenta a resposta>",
-        "- <até 3 itens, um por linha>",
+        "## Próximo passo",
+        "- <uma ação concreta ou pergunta curta; omita se não houver base>",
       ].join("\n")
     : [
-        "Formato exato (só estas 2 seções):",
+        "Formato exato, sem preâmbulo:",
         "## O que falar agora",
-        "<fala pronta em 1ª pessoa + 1 pergunta curta de gancho se couber>",
-        "## Dados reais pesquisados",
-        "- <fato, métrica, número ou regra concreta que sustenta a resposta>",
-        "- <até 3 itens, um por linha>",
+        "<fala pronta em 1ª pessoa, até 2 frases curtas>",
+        "## Próximo passo",
+        "- <uma ação concreta ou pergunta curta; omita se não houver base>",
       ].join("\n");
   return [
     {
       role: "system",
-      content: `${base(myContext, meeting)}\nVocê entrega uma Sugestão imediata do que a pessoa pode falar AGORA na reunião. Use a busca em tempo real para trazer dados concretos de mercado, técnicos ou de negócio que sustentem a fala quando fizer sentido. Proibido frase genérica. Não invente números, prazos, fontes ou empresas: se a busca não trouxer o dado, escreva só o que a transcrição e as notas sustentarem.`,
+      content: `${base(myContext, meeting)}\nVocê entrega uma Sugestão imediata do que a pessoa pode falar AGORA na reunião. Priorize uma ação concreta ligada à pergunta e à métrica ou problema citado; não desvie para código ou desativação de ferramentas se isso não foi pedido. Use busca só quando um dado externo for necessário. Não invente números, prazos, fontes ou empresas. Mantenha a fala em até 2 frases curtas; inclua no máximo uma pergunta de gancho.`,
     },
     {
       role: "user",
@@ -266,10 +264,10 @@ function researchTopic(lines, topic, { myContext, meeting, rollingSummary = "" }
         base(myContext, meeting),
         "Você pesquisa rapidamente um assunto, tecnologia, empresa ou conceito citado na reunião para dar repertório imediato ao usuário.",
         "Se não tiver certeza absoluta de um número ou detalhe específico, não invente — atenha-se ao conhecimento técnico sólido ou ao resultado da busca.",
-        "Responda SEMPRE em português do Brasil em no máximo 3 linhas curtas:",
-        "- Definição: <explicação direta em 1 frase>",
-        "- Ponto técnico chave: <trade-off, funcionamento ou detalhe prático mais relevante>",
-        "- Aplicação prática: <1 frase natural em 1ª pessoa conectando à conversa>",
+        "Responda SEMPRE em português do Brasil em no máximo 3 linhas curtas, com uma ideia por linha:",
+        "- O que é: <explicação direta em 1 frase>",
+        "- Por que importa aqui: <relação com a conversa, sem repetir a definição>",
+        "- Próximo passo: <ação concreta ou pergunta curta; omita se não houver base>",
       ].join("\n"),
     },
     {
@@ -370,7 +368,7 @@ function roteiro(lines, topic, { rollingSummary = "" } = {}) {
 function summary(lines, { myContext, meeting, rollingSummary = "" } = {}) {
   return [
     { role: "system", content: base(myContext, meeting) },
-    { role: "user", content: `${transcriptBlock(lines, { rollingSummary })}\n\nResumo corrido do que já foi dito: temas, decisões citadas e próximos passos só se mencionados. Se ainda não há transcrição, diga isso.` },
+    { role: "user", content: `${transcriptBlock(lines, { rollingSummary })}\n\nResumo curto e escaneável. Use apenas o que foi dito; não complete lacunas. Use estes títulos, uma linha por item, e omita seções sem conteúdo:\n## Fatos\n- <fato citado>\n## Decisões\n- <decisão confirmada>\n## Pendências\n- <questão ainda aberta>\n## Próximos passos\n- <ação e responsável apenas se mencionados>. Se ainda não há transcrição, diga isso em uma frase.` },
   ];
 }
 

@@ -98,15 +98,59 @@ function renderList() {
 
 function renderHome() {
   state.view = "home";
+  const sources = [
+    state.settings.captureMic !== false ? "Microfone" : "",
+    state.settings.captureSystem !== false ? "Áudio do computador" : "",
+  ].filter(Boolean);
+  const language = { auto: "automático", pt: "português", en: "inglês" }[state.settings.meetingLang] || "automático";
   $("view").innerHTML = `
-    <h1>Preparar uma reunião</h1>
-    <p class="lead">O HELIOS fica no seu computador. Ele não entra na chamada. Você inicia a sessão, avisa as outras pessoas e encerra de verdade — áudio, timers e pedidos à IA param juntos.</p>
+    <h1>Comece a reunião</h1>
+    <p class="lead">Use as configurações salvas. Preencha título, pauta e playbook só quando precisar.</p>
     <div class="card">
-      <p>Escolha um Playbook (E-commerce, Daily, Entrevista PT/EN ou Discovery SaaS) ou o modo Código / Pair Programming. Durante a conversa, use <code>Alt+S</code> para sugestão de fala, <code>Alt+P</code> para consultar termos ao vivo, <code>Alt+C</code> para análise de código e o bloco de notas rápido.</p>
-      <div class="row"><button type="button" class="secondary" id="goNew">Nova reunião</button></div>
-      <p class="muted">Transcrição via Groq Whisper (&lt; 2 s com glossário). Contexto de tela e visão via Gemini em streaming SSE real. Proteção nativa contra captura ativa por padrão.</p>
+      ${sources.length
+        ? `<p class="warn-box">Ao clicar em “Iniciar reunião”, você confirma que avisou os participantes. O HELIOS envia ${sources.join(" e ")} ao provedor configurado para transcrição e salva as falas neste computador. A captura de tela fica desligada.</p>
+          <p class="muted">Idioma ${language} · playbook Geral · título “Reunião rápida”.</p>`
+        : '<p class="warn-box">Nenhuma fonte de áudio está ativada. Personalize a sessão para escolher uma fonte antes de iniciar.</p>'}
+      <div class="row"><button type="button" class="secondary" id="goCustomize">Personalizar antes</button></div>
     </div>`;
-  $("goNew").onclick = () => startPrep();
+  $("btnNew").disabled = !sources.length;
+  $("goCustomize").onclick = () => startPrep();
+}
+
+async function startQuickMeeting() {
+  const input = {
+    title: "Reunião rápida",
+    objective: "",
+    agenda: "",
+    notes: "",
+    mode: "meeting",
+    playbook: "geral",
+    lang: state.settings.meetingLang || "auto",
+    micDeviceId: state.settings.micDeviceId || "",
+    screenSourceId: "",
+    captureMic: state.settings.captureMic !== false,
+    captureSystem: state.settings.captureSystem !== false,
+    captureScreen: false,
+    consented: true,
+  };
+  if (!input.captureMic && !input.captureSystem) {
+    banner("Ative o microfone ou o áudio do computador antes de iniciar.");
+    return;
+  }
+  const button = $("btnNew");
+  button.disabled = true;
+  try {
+    const created = await helios.createMeeting(input);
+    await helios.startMeeting(created.id);
+    await helios.openMeeting(created.id);
+    state.current = await helios.getMeeting(created.id);
+    state.view = "detail";
+    await refresh();
+  } catch (err) {
+    banner(err.message || String(err));
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function startPrep(base) {
@@ -551,7 +595,7 @@ function bind() {
   helios.setTheme(curTheme);
   $("btnTheme").querySelector("use").setAttribute("href", curTheme === "light" ? "#i-moon" : "#i-sun");
 
-  $("btnNew").onclick = () => startPrep();
+  $("btnNew").onclick = () => startQuickMeeting();
   $("btnSettings").onclick = () => renderSettings();
   $("btnTheme").onclick = () => {
     const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";

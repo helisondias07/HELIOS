@@ -98,6 +98,19 @@ function mergeLines(existing, incoming) {
   return clipTranscript([...unnumbered, ...numbered]);
 }
 
+function foldSearchText(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+}
+
+function searchSnippet(text, query, limit = 220) {
+  const value = String(text || "").replace(/\s+/g, " ").trim();
+  const index = foldSearchText(value).indexOf(foldSearchText(query));
+  if (value.length <= limit) return value;
+  const start = Math.max(0, (index < 0 ? 0 : index) - Math.floor(limit / 3));
+  const end = Math.min(value.length, start + limit);
+  return `${start ? "…" : ""}${value.slice(start, end)}${end < value.length ? "…" : ""}`;
+}
+
 function publicSession(row) {
   if (!row) return null;
   return {
@@ -280,6 +293,40 @@ function createMeetingsStore(dataDir) {
     return data.sessions.map(publicSession);
   }
 
+  function search(query) {
+    const terms = foldSearchText(query).split(/\s+/).filter(Boolean);
+    if (!terms.length) return [];
+    const results = [];
+    const add = (row, text, source, line) => {
+      const value = String(text || "").trim();
+      if (!value) return;
+      const folded = foldSearchText(value);
+      if (!terms.every((term) => folded.includes(term))) return;
+      results.push({
+        meetingId: row.id,
+        title: row.title,
+        date: row.endedAt || row.startedAt || row.createdAt || "",
+        source,
+        lineId: line ? Number(line.id) || 0 : 0,
+        at: line ? line.at || "" : "",
+        snippet: searchSnippet(value, terms[0]),
+      });
+    };
+    for (const row of data.sessions) {
+      for (const line of Array.isArray(row.lines) ? row.lines : []) {
+        add(row, line.text, "transcript", line);
+        if (line.pt && foldSearchText(line.pt) !== foldSearchText(line.text)) add(row, line.pt, "transcript", line);
+      }
+      add(row, row.notes, "notes");
+      const wrapup = row.wrapup || {};
+      add(row, wrapup.resumo, "minutes");
+      for (const item of [...(wrapup.decisoes || []), ...(wrapup.pendencias || []), ...(wrapup.proximosPassos || [])]) {
+        add(row, typeof item === "string" ? item : item && item.text, "minutes");
+      }
+    }
+    return results.slice(0, 100);
+  }
+
   function remove(id) {
     const before = data.sessions.length;
     data.sessions = data.sessions.filter((row) => row.id !== id);
@@ -288,7 +335,7 @@ function createMeetingsStore(dataDir) {
     return { ok: true };
   }
 
-  return { file, list, get, create, update, start, pause, resume, appendLines, syncLines, end, remove, emptyWrapup };
+  return { file, list, search, get, create, update, start, pause, resume, appendLines, syncLines, end, remove, emptyWrapup };
 }
 
 module.exports = { createMeetingsStore, publicSession, emptyWrapup, clipTranscript, mergeLines, normalizeMode, MAX_SESSIONS };

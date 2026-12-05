@@ -37,6 +37,9 @@
     <div class="body">
       <aside class="rail" aria-label="Reuniões">
         <button type="button" class="primary" id="btnNew"><svg class="sb-ico"><use href="#i-plus"/></svg>Iniciar reunião</button>
+        <label class="history-search-label" for="historySearch">Buscar em todas as reuniões</label>
+        <input id="historySearch" type="search" autocomplete="off" placeholder="Transcrições e atas" aria-controls="historySearchResults">
+        <div id="historySearchResults" class="list history-search-results" aria-live="polite"></div>
         <p class="lbl">Anteriores</p>
         <div id="list" class="list"></div>
       </aside>

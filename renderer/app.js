@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const state = { view: "home", meetings: [], current: null, settings: {}, info: {}, draft: null, mics: [], screens: [] };
+const state = { view: "home", meetings: [], current: null, settings: {}, info: {}, draft: null, mics: [], screens: [], historySearchResults: [], historySearchTimer: 0, historySearchRequest: 0 };
 
 const DEFAULT_PLAYBOOKS = [
   { id: "geral", label: "Geral", defaultLang: "auto", objectivePlaceholder: "O que precisa ficar decidido nesta conversa", agendaTemplate: "" },
@@ -31,6 +31,113 @@ function statusLabel(row) {
   if (row.status === "paused") return "Pausado";
   if (row.status === "ended") return "Encerrada";
   return "Preparação";
+}
+
+function normalizedSearch(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+}
+
+function highlightSearchSnippet(text, query) {
+  const chars = Array.from(String(text || ""));
+  const folded = [];
+  const sourceIndex = [];
+  chars.forEach((char, index) => {
+    for (const part of normalizedSearch(char)) {
+      folded.push(part);
+      sourceIndex.push(index);
+    }
+  });
+  const value = folded.join("");
+  const ranges = [];
+  for (const term of String(query || "").split(/\s+/).filter(Boolean)) {
+    const needle = normalizedSearch(term);
+    let from = 0;
+    while (needle && (from = value.indexOf(needle, from)) >= 0) {
+      ranges.push([sourceIndex[from], sourceIndex[from + needle.length - 1] + 1]);
+      from += needle.length;
+    }
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push(range.slice());
+  }
+  let html = "";
+  let index = 0;
+  for (const range of merged) {
+    html += esc(chars.slice(index, range[0]).join("")) + "<mark>" + esc(chars.slice(range[0], range[1]).join("")) + "</mark>";
+    index = range[1];
+  }
+  return html + esc(chars.slice(index).join(""));
+}
+
+function searchDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Data indisponível" : date.toLocaleDateString("pt-BR");
+}
+
+function searchTime(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+function renderHistorySearch(query, status = "") {
+  const box = $("historySearchResults");
+  box.replaceChildren();
+  if (status) {
+    const message = document.createElement("p");
+    message.className = "history-search-status";
+    message.textContent = status;
+    box.appendChild(message);
+    return;
+  }
+  if (!state.historySearchResults.length) {
+    const message = document.createElement("p");
+    message.className = "history-search-status";
+    message.textContent = "Nenhum resultado encontrado.";
+    box.appendChild(message);
+    return;
+  }
+  for (const result of state.historySearchResults) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "history-result";
+    const source = result.source === "minutes" ? "Ata" : result.source === "notes" ? "Notas" : "Transcrição";
+    const time = result.at ? " · " + searchTime(result.at) : "";
+    button.innerHTML = "<strong>" + esc(result.title || "Reunião sem título") + "</strong><small>" + searchDate(result.date) + time + " · " + source + "</small><span class=\"history-result-snippet\">" + highlightSearchSnippet(result.snippet, query) + "</span>";
+    button.onclick = async () => {
+      state.current = await helios.getMeeting(result.meetingId);
+      state.view = "detail";
+      renderDetail(state.current, result.lineId);
+      renderList();
+    };
+    box.appendChild(button);
+  }
+}
+
+function queueHistorySearch(query) {
+  clearTimeout(state.historySearchTimer);
+  state.historySearchResults = [];
+  const request = ++state.historySearchRequest;
+  const value = String(query || "").trim();
+  if (!value) {
+    $("historySearchResults").replaceChildren();
+    return;
+  }
+  renderHistorySearch(value, "Buscando no histórico…");
+  state.historySearchTimer = setTimeout(async () => {
+    try {
+      const results = await helios.searchMeetings(value);
+      if (request !== state.historySearchRequest) return;
+      state.historySearchResults = Array.isArray(results) ? results : [];
+      renderHistorySearch(value, state.historySearchResults.length ? "" : "Nenhum resultado encontrado.");
+    } catch (err) {
+      if (request !== state.historySearchRequest) return;
+      renderHistorySearch(value, err.message || "Falha ao buscar no histórico.");
+    }
+  }, 180);
 }
 
 async function copyClip(text) {
@@ -349,7 +456,7 @@ function renderChecklist(items, kind) {
   }).join("")}</ul>`;
 }
 
-function renderDetail(row) {
+function renderDetail(row, focusLineId = 0) {
   if (!row) return renderHome();
   const w = row.wrapup || {};
   const ended = row.status === "ended";
@@ -414,6 +521,26 @@ function renderDetail(row) {
       <h2>Transcrição</h2>
       <pre class="tr">${esc((row.lines || []).map((l) => `${l.who === "me" ? "Você" : "Outro(s)"}: ${l.text}${l.pt ? " (" + l.pt + ")" : ""}`).join("\n") || "Ainda não há transcrição.")}</pre>
     </div>`;
+
+  const transcript = $("view").querySelector("pre.tr");
+  if (transcript && row.lines && row.lines.length) {
+    transcript.replaceChildren();
+    row.lines.forEach((line, index) => {
+      const item = document.createElement("div");
+      item.className = "transcript-line";
+      item.id = "transcript-line-" + (Number(line.id) || index + 1);
+      item.textContent = (line.who === "me" ? "Você" : "Outro(s)") + ": " + line.text + (line.pt ? " (" + line.pt + ")" : "");
+      transcript.appendChild(item);
+    });
+  }
+  if (focusLineId) {
+    const target = document.getElementById("transcript-line-" + Number(focusLineId));
+    if (target) {
+      target.classList.add("search-target");
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+      setTimeout(() => target.classList.remove("search-target"), 1800);
+    }
+  }
 
   const open = $("dOpen");
   if (open) open.onclick = () => helios.openMeeting(row.id);
@@ -596,6 +723,8 @@ function bind() {
   $("btnTheme").querySelector("use").setAttribute("href", curTheme === "light" ? "#i-moon" : "#i-sun");
 
   $("btnNew").onclick = () => startQuickMeeting();
+  const historySearch = $("historySearch");
+  if (historySearch) historySearch.oninput = (event) => queueHistorySearch(event.currentTarget.value);
   $("btnSettings").onclick = () => renderSettings();
   $("btnTheme").onclick = () => {
     const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";

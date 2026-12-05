@@ -13,6 +13,7 @@ const { importKeyFile } = require("./import-keys");
 const { createSettings } = require("./settings-store");
 const { meetingBrowserOptions, applyMeetingProtection, closeMeetingWindow, mainBrowserOptions, applyMainWindowTheme } = require("./meeting-window");
 const { createMeetingsStore } = require("../server/index");
+const { registerHistorySearchIpc } = require("./history-search-ipc");
 const { registerMeeting } = require("./meeting-host");
 const { stopTestVoices } = require("./test-voices");
 const { createRendererGuard, guardIpcMain } = require("./ipc-guard");
@@ -247,6 +248,7 @@ function bootstrap() {
     const vault = await createVault({ dir, safeStorage });
     settings = createSettings(dir);
     const meetings = createMeetingsStore(dir);
+    registerHistorySearchIpc(ipcMain, meetings);
     await importKeyFile(path.join(app.getPath("home"), ".helios-keys.json"), vault);
     await importEnvKeys(vault);
 

@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("helios", {
   info: () => ipcRenderer.invoke("app:info"),
   listMeetings: () => ipcRenderer.invoke("meetings:list"),
+  searchMeetings: (query) => ipcRenderer.invoke("meetings:search", query),
   getMeeting: (id) => ipcRenderer.invoke("meetings:get", id),
   createMeeting: (input) => ipcRenderer.invoke("meetings:create", input),
   updateMeeting: (id, patch) => ipcRenderer.invoke("meetings:update", id, patch),

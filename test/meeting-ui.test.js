@@ -124,6 +124,8 @@ test("janela principal é só reunião: preparação, histórico e ajustes", () 
   assert.match(main, /process\.env\.HELIOS_MOCK === "1" && process\.env\.HELIOS_TEST_HOME/);
   assert.match(main, /app\.setPath\("documents", path\.join\(isolatedTestHome, "Documents"\)\)/);
   assert.match(main, /importKeyFile\(path\.join\(isolatedTestHome \|\| app\.getPath\("home"\), "\.helios-keys\.json"\), vault\)/);
+  assert.match(main, /loadEnvFileUnlessMock\(process\.env/);
+  assert.match(main, /if \(!allowEnvKeyImport\(process\.env\)\)/);
   assert.match(host, /applyScreenProtection\(next\.hideFromScreenSharing\)/);
   assert.match(mainPreload, /setSettings/);
   assert.match(app, /avisou os participantes/i);

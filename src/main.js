@@ -6,7 +6,8 @@ const {
   app, BrowserWindow, Tray, Menu, ipcMain, shell, nativeImage, session,
   desktopCapturer, globalShortcut, screen, dialog, safeStorage,
 } = require("electron");
-require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
+const { loadEnvFileUnlessMock, allowEnvKeyImport } = require("./startup-env");
+loadEnvFileUnlessMock(process.env, () => require("dotenv").config({ path: path.join(__dirname, "..", ".env") }));
 
 const { createVault } = require("./vault-store");
 const { importKeyFile } = require("./import-keys");
@@ -239,6 +240,12 @@ function bootstrap() {
   ipcMain.on("hotkeys:session", (_event, on) => setSessionHotkeys(Boolean(on)));
 
   async function importEnvKeys(vault) {
+    if (!allowEnvKeyImport(process.env)) {
+      delete process.env.GROQ_API_KEY;
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.CURSOR_API_KEY;
+      return;
+    }
     if (!vault.getKey("groq") && process.env.GROQ_API_KEY) await vault.setKey("groq", process.env.GROQ_API_KEY);
     if (!vault.getKey("gemini") && process.env.GEMINI_API_KEY) await vault.setKey("gemini", process.env.GEMINI_API_KEY);
     delete process.env.GROQ_API_KEY;

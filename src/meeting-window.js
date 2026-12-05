@@ -13,7 +13,7 @@ function meetingBrowserOptions() {
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    skipTaskbar: true,
+    skipTaskbar: false,
     alwaysOnTop: true,
     focusable: true,
     hasShadow: false,
@@ -23,13 +23,23 @@ function meetingBrowserOptions() {
   };
 }
 
-function applyMeetingProtection(win, env = process.env) {
-  const contentProtection = env.HELIOS_NO_PROTECT !== "1";
-  win.setContentProtection(contentProtection);
-  win.setSkipTaskbar(true);
+function applyWindowProtection(win, enabled = true) {
+  const contentProtection = Boolean(enabled);
+  if (!win || (typeof win.isDestroyed === "function" && win.isDestroyed())) return { contentProtection, skipTaskbar: contentProtection };
+  if (typeof win.setContentProtection === "function") win.setContentProtection(contentProtection);
+  if (typeof win.setSkipTaskbar === "function") win.setSkipTaskbar(contentProtection);
+  return { contentProtection, skipTaskbar: contentProtection };
+}
+
+function applyProtectionToWindows(windows, enabled = true) {
+  return (Array.isArray(windows) ? windows : []).map((win) => applyWindowProtection(win, enabled));
+}
+
+function applyMeetingProtection(win, enabled = true) {
+  const result = applyWindowProtection(win, enabled);
   if (typeof win.setAlwaysOnTop === "function") win.setAlwaysOnTop(true, "screen-saver");
   if (typeof win.setVisibleOnAllWorkspaces === "function") win.setVisibleOnAllWorkspaces(true);
-  return { contentProtection, skipTaskbar: true };
+  return result;
 }
 
 /**
@@ -103,6 +113,6 @@ function applyMainWindowTheme(win, theme) {
 }
 
 module.exports = {
-  meetingBrowserOptions, applyMeetingProtection, closeMeetingWindow, mainBrowserOptions,
+  meetingBrowserOptions, applyMeetingProtection, applyWindowProtection, applyProtectionToWindows, closeMeetingWindow, mainBrowserOptions,
   titleBarOverlayFor, normalizeTheme, applyMainWindowTheme, TITLEBAR_HEIGHT,
 };

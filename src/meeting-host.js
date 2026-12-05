@@ -77,7 +77,7 @@ function slugify(text) {
     .slice(0, 48) || "reuniao";
 }
 
-function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meetings, quit, mock = false, electron = null }) {
+function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meetings, quit, mock = false, electron = null, applyScreenProtection = () => {} }) {
   const el = electron || require("electron");
   const { ipcMain, shell, desktopCapturer, screen, dialog, clipboard, app } = el;
   const cfg = () => ({ ...settings.publicView(), groq: vault.getKey("groq"), gemini: vault.getKey("gemini") });
@@ -458,7 +458,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     const common = {
       ...view,
       session,
-      protected: process.env.HELIOS_NO_PROTECT !== "1",
+      protected: settings.get("hideFromScreenSharing") !== false,
       playbooks: PLAYBOOKS.map(({ id, label, defaultLang, style, objectivePlaceholder, agendaTemplate }) => ({ id, label, defaultLang, style: style || "", objectivePlaceholder, agendaTemplate })),
     };
     if (mock) return { ...common, hasGroqKey: true, hasGeminiKey: true, mock: true };
@@ -486,6 +486,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
       delete next.geminiKey;
     }
     settings.update(next);
+    if (typeof next.hideFromScreenSharing === "boolean") applyScreenProtection(next.hideFromScreenSharing);
     if (activeSessionId && meetings.get(activeSessionId)) {
       const sessionPatch = {};
       if (typeof next.meetingMode === "string") sessionPatch.mode = next.meetingMode;

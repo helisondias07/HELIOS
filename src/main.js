@@ -11,7 +11,7 @@ require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
 const { createVault } = require("./vault-store");
 const { importKeyFile } = require("./import-keys");
 const { createSettings } = require("./settings-store");
-const { meetingBrowserOptions, applyMeetingProtection, closeMeetingWindow, mainBrowserOptions, applyMainWindowTheme } = require("./meeting-window");
+const { meetingBrowserOptions, applyMeetingProtection, applyWindowProtection, applyProtectionToWindows, closeMeetingWindow, mainBrowserOptions, applyMainWindowTheme } = require("./meeting-window");
 const { createMeetingsStore } = require("../server/index");
 const { registerMeeting } = require("./meeting-host");
 const { stopTestVoices } = require("./test-voices");
@@ -25,6 +25,10 @@ app.setName(APP_NAME);
 if (process.platform === "win32") app.setAppUserModelId("br.helison.helios");
 if (process.env.HELIOS_USER_DATA) app.setPath("userData", path.resolve(process.env.HELIOS_USER_DATA));
 else app.setPath("userData", path.join(app.getPath("appData"), "HELIOS"));
+const isolatedTestHome = process.env.HELIOS_MOCK === "1" && process.env.HELIOS_TEST_HOME
+  ? path.resolve(process.env.HELIOS_TEST_HOME)
+  : "";
+if (isolatedTestHome) app.setPath("documents", path.join(isolatedTestHome, "Documents"));
 
 const HOTKEYS = {
   "CommandOrControl+\\": "toggle",
@@ -108,7 +112,7 @@ function bootstrap() {
         backgroundThrottling: false,
       },
     });
-    applyMeetingProtection(meetingWindow);
+    applyMeetingProtection(meetingWindow, settings.get("hideFromScreenSharing") !== false);
     meetingWindow.setOpacity(Number(settings.get("opacity")) || 1);
     meetingWindow.loadFile(path.join(__dirname, "..", "renderer", "meeting", "index.html"));
     const offscreen = process.env.HELIOS_TEST_OFFSCREEN === "1";
@@ -247,7 +251,7 @@ function bootstrap() {
     const vault = await createVault({ dir, safeStorage });
     settings = createSettings(dir);
     const meetings = createMeetingsStore(dir);
-    await importKeyFile(path.join(app.getPath("home"), ".helios-keys.json"), vault);
+    await importKeyFile(path.join(isolatedTestHome || app.getPath("home"), ".helios-keys.json"), vault);
     await importEnvKeys(vault);
 
     session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
@@ -268,6 +272,11 @@ function bootstrap() {
       meetings,
       quit: quitApp,
       mock: process.env.HELIOS_MOCK === "1",
+      applyScreenProtection: (enabled) => applyProtectionToWindows(BrowserWindow.getAllWindows(), enabled),
+    });
+
+    app.on("browser-window-created", (_event, win) => {
+      applyWindowProtection(win, settings.get("hideFromScreenSharing") !== false);
     });
 
     ipcMain.handle("meeting:open", async (_event, sessionId) => {

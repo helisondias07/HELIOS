@@ -160,6 +160,26 @@ test("rede de segurança: número que não está no perfil vira aviso", () => {
   assert.match(bad, /Confira antes de falar: 4\.2, 2\.1, 20/);
 });
 
+test("rede de segurança: números EN/PT por extenso aceitam perfil em algarismo ou palavra", () => {
+  const words = [
+    [1, "one", "um", "uma"], [2, "two", "dois", "duas"], [3, "three", "tres", "três"], [4, "four", "quatro"], [5, "five", "cinco"],
+    [6, "six", "seis"], [7, "seven", "sete"], [8, "eight", "oito"], [9, "nine", "nove"], [10, "ten", "dez"],
+    [11, "eleven", "onze"], [12, "twelve", "doze"], [13, "thirteen", "treze"], [14, "fourteen", "catorze", "quatorze"], [15, "fifteen", "quinze"],
+    [16, "sixteen", "dezesseis", "dezasseis"], [17, "seventeen", "dezessete", "dezassete"], [18, "eighteen", "dezoito"], [19, "nineteen", "dezenove"], [20, "twenty", "vinte"],
+  ];
+  for (const [value, ...forms] of words) {
+    for (const word of forms) {
+      const fromDigit = prompts.flagUnsupportedNumbers(`I have ${word} years.`, `Profile: ${value} years.`);
+      assert.doesNotMatch(fromDigit, /Confira antes de falar/, `${word} should match profile digit ${value}`);
+      const fromWord = prompts.flagUnsupportedNumbers(`I have ${value} years.`, `Profile: ${word} years.`);
+      assert.doesNotMatch(fromWord, /Confira antes de falar/, `profile word ${word} should match ${value}`);
+    }
+  }
+  const invented = prompts.flagUnsupportedNumbers("I have five years of experience.", "Profile: 3 years of experience.");
+  assert.match(invented, /Confira antes de falar: 5/);
+  assert.match(invented, /I have five years of experience/);
+});
+
 test("ruído / fala incompleta não vira resposta longa", () => {
   const blob = prompts.suggest(L([["them", "uh... hmm"]]), { lang: "en", interview: true }).map((m) => m.content).join("\n");
   assert.match(blob, /parece ruído/);

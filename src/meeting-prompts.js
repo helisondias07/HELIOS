@@ -198,11 +198,20 @@ function interviewSuggest(lines, { myContext, lang, meeting, rollingSummary = ""
 }
 
 /** Marca números da sugestão que não aparecem no perfil, nas notas nem na conversa (rede de segurança contra métrica inventada). */
+const NUMBER_WORDS = new Map([
+  ["one", 1], ["two", 2], ["three", 3], ["four", 4], ["five", 5], ["six", 6], ["seven", 7], ["eight", 8], ["nine", 9], ["ten", 10],
+  ["eleven", 11], ["twelve", 12], ["thirteen", 13], ["fourteen", 14], ["fifteen", 15], ["sixteen", 16], ["seventeen", 17], ["eighteen", 18], ["nineteen", 19], ["twenty", 20],
+  ["um", 1], ["uma", 1], ["dois", 2], ["duas", 2], ["tres", 3], ["três", 3], ["quatro", 4], ["cinco", 5], ["seis", 6], ["sete", 7], ["oito", 8], ["nove", 9], ["dez", 10],
+  ["onze", 11], ["doze", 12], ["treze", 13], ["catorze", 14], ["quatorze", 14], ["quinze", 15], ["dezesseis", 16], ["dezasseis", 16], ["dezessete", 17], ["dezassete", 17], ["dezoito", 18], ["dezenove", 19], ["vinte", 20],
+]);
+const NUMBER_WORD_PATTERN = new RegExp(`(?<![\\p{L}])(${[...NUMBER_WORDS.keys()].sort((a, b) => b.length - a.length).join("|")})(?![\\p{L}])`, "giu");
 function flagUnsupportedNumbers(text, sources) {
   const out = String(text || "");
   if (!out.trim()) return out;
-  const src = String(sources || "").replace(/\s+/g, " ");
-  const body = out.split(/\n##\s*Pergunta\s*\n/).length > 1 ? out.replace(/##\s*Pergunta\s*\n[^\n]*\n?/, "") : out;
+  const normalizeNumberWords = (value) => String(value).replace(NUMBER_WORD_PATTERN, (word) => String(NUMBER_WORDS.get(word.toLowerCase())));
+  const src = normalizeNumberWords(String(sources || "").replace(/\s+/g, " "));
+  const normalizedOut = normalizeNumberWords(out);
+  const body = normalizedOut.split(/\n##\s*Pergunta\s*\n/).length > 1 ? normalizedOut.replace(/##\s*Pergunta\s*\n[^\n]*\n?/, "") : normalizedOut;
   const seen = new Set();
   const bad = [];
   for (const m of body.matchAll(/\d+(?:[.,]\d+)?/g)) {

@@ -21,7 +21,7 @@ function runAIHarness() {
   let answer = null;
   const context = {
     state, deltaHandlers, Date,
-    $(id) { return { classList: { add() {} } }; },
+    $() { return { classList: { add() {} } }; },
     showInsights() {}, showAsked() {},
     paintAnswer(text) { painted.push(text); },
     diag() {},

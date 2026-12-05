@@ -614,6 +614,8 @@ function speakerTalking() {
 }
 function armAuto(lineId, since = Date.now()) {
   clearTimeout(state.autoTimer);
+  const line = state.lines.find((item) => item.id === lineId);
+  const delay = line && /\?\s*$/.test(String(line.text || "")) && !speakerTalking() ? 300 : AUTO_SETTLE_MS;
   state.autoTimer = setTimeout(() => {
     state.autoTimer = null;
     if (!state.recording || lineId <= state.autoAskedId) return;
@@ -623,7 +625,7 @@ function armAuto(lineId, since = Date.now()) {
     state.autoAskedId = lineId;
     diag("auto-suggest", { lineId });
     assist();
-  }, AUTO_SETTLE_MS);
+  }, delay);
 }
 
 async function handleChunk(blob, who = "them", retried = false, forcedId = 0) {

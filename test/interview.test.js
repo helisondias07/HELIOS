@@ -186,7 +186,7 @@ test("entrevista: 429 no 120b espera só o retry-after curto e cai para o Gemini
   const og = providers.groqChat;
   const ogm = providers.geminiChat;
   providers.groqChat = async (opts) => {
-    calls.push({ p: "groq", m: opts.model, tries: opts.tries });
+    calls.push({ p: "groq", m: opts.model, tries: opts.tries, timeoutMs: opts.timeoutMs });
     throw Object.assign(new Error("HTTP 429"), { status: 429 });
   };
   providers.geminiChat = async (opts) => {
@@ -203,10 +203,41 @@ test("entrevista: 429 no 120b espera só o retry-after curto e cai para o Gemini
   assert.equal(r.ok, true);
   assert.deepEqual(calls.map((c) => c.p), ["groq", "groq", "gemini"]);
   assert.equal(calls[0].tries, 2);
+  assert.equal(calls[0].timeoutMs, 8000);
   assert.equal(calls[1].m, "qwen/qwen3.8-27b");
+  assert.equal(calls[1].timeoutMs, 8000);
   assert.equal(calls[2].m, "gemini-flash-lite-latest");
   assert.equal(calls[2].tries, 1);
   assert.equal(calls[2].timeoutMs, 12000);
   assert.equal(calls[2].noThinking, true);
   assert.match(r.provider, /Gemini/);
+});
+
+test("entrevista: timeouts Groq simulados terminam rápido com resposta segura EN/PT", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "helios-interview-timeout-"));
+  const { meetings, vault, handlers } = await setupHost(dir);
+  await vault.setKey("groq", "gsk-test-interview");
+  const created = meetings.create({ title: "Entrevista", playbook: "entrevista-rh", consented: true });
+  await handlers.get("meetings:start")(null, created.id);
+  const calls = [];
+  const og = providers.groqChat;
+  providers.groqChat = async (opts) => {
+    calls.push(opts);
+    return new Promise((resolve, reject) => setTimeout(() => reject(Object.assign(new Error("timeout sintético"), { name: "TimeoutError" })), 5));
+  };
+  let r;
+  const started = Date.now();
+  try {
+    r = await handlers.get("ai:suggest")(null, L([["them", "Tell me about yourself."]]), "en", 0, false);
+  } finally {
+    providers.groqChat = og;
+  }
+  assert.ok(Date.now() - started < 9000);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every((opts) => opts.timeoutMs === 8000));
+  assert.equal(r.ok, true);
+  assert.match(r.text, /Could you please repeat that a little more slowly\?/);
+  assert.match(r.text, /Você poderia repetir um pouco mais devagar/);
+  assert.doesNotMatch(r.text, /timeout sintético/);
+  assert.match(r.warn, /A IA demorou demais para responder/);
 });

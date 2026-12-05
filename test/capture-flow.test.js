@@ -74,10 +74,10 @@ test("app: sugestão automática espera a recrutadora terminar de falar (pergunt
 
 test("entrevista: 120b espera retry-after curto (≤4 s), depois Gemini; 20b (inventou fatos no E2E) por último", () => {
   const host = fs.readFileSync(path.join(__dirname, "..", "src", "meeting-host.js"), "utf8");
-  const i120 = host.indexOf('plan.push({ p: "groq", m: current.llmModel, tries: 2, maxWait: 4000, reasoning: "low" })');
+  const i120 = host.indexOf('plan.push({ p: "groq", m: current.llmModel, tries: 2, maxWait: 4000, timeoutMs: 8000, reasoning: "low" })');
   const iGem = host.indexOf('plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 12000, noThinking: true })');
-  const i20 = host.indexOf('plan.push({ p: "groq", m: current.fastModel, tries: 1, reasoning: "low" })');
-  const iQwen = host.indexOf("plan.push({ p: \"groq\", m: INTERVIEW_ALT_MODEL, tries: 2, maxWait: 3000 })");
+  const i20 = host.indexOf('plan.push({ p: "groq", m: current.fastModel, tries: 1, timeoutMs: 8000, reasoning: "low" })');
+  const iQwen = host.indexOf("plan.push({ p: \"groq\", m: INTERVIEW_ALT_MODEL, tries: 2, maxWait: 3000, timeoutMs: 8000 })");
   assert.ok(i120 > 0 && iQwen > i120 && iGem > iQwen && i20 > iGem, "ordem do plano da entrevista");
   const prov = fs.readFileSync(path.join(__dirname, "..", "src", "providers.js"), "utf8");
   assert.match(prov, /tries, \.\.\.\(maxWait \? \{ maxWait, failFast: true \} : \{\}\) \}\);/);

@@ -110,6 +110,7 @@ function renderHistorySearch(query, status = "") {
     button.onclick = async () => {
       state.current = await helios.getMeeting(result.meetingId);
       state.view = "detail";
+      if (!result.lineId) window.scrollTo(0, 0);
       renderDetail(state.current, result.lineId);
       renderList();
     };

@@ -263,18 +263,19 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
   }
 
   async function chat(messages, opts = {}) {
-    if (mock) return chatInner(messages, opts, null);
-    return track((signal) => chatInner(messages, opts, signal));
+    const { deadlineSignal = null, ...chatOpts } = opts;
+    if (mock) return chatInner(messages, chatOpts, null, deadlineSignal);
+    return track((signal) => chatInner(messages, chatOpts, signal, deadlineSignal));
   }
-  async function chatInner(messages, { fast = false, imageBase64 = null, maxTokens, onDelta = null, search = false, temperature, interview = false } = {}, signal) {
+  async function chatInner(messages, { fast = false, imageBase64 = null, maxTokens, onDelta = null, search = false, temperature, interview = false } = {}, signal, deadlineSignal = null) {
     if (mock) {
       const text = mock_.mockChat(messages);
       if (onDelta) onDelta(text);
       return { text, provider: "demonstração" };
     }
-    const requestSignal = interview
-      ? AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(8500)])
-      : signal;
+    const deadlineSignals = [signal, deadlineSignal].filter(Boolean);
+    if (interview && !deadlineSignal) deadlineSignals.push(AbortSignal.timeout(8500));
+    const requestSignal = interview ? AbortSignal.any(deadlineSignals) : signal;
     const current = cfg();
     const plan = [];
     if (interview && !imageBase64) {
@@ -573,6 +574,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
   ipcMain.handle("ai:suggest", wrap(async (lines, lang, rid, more) => {
     const session = activeSessionId ? meetings.get(activeSessionId) : null;
     const interview = isInterview(session && session.playbook);
+    const deadlineSignal = interview ? AbortSignal.timeout(8500) : null;
     const image = interview ? null : await shotForSuggest();
     const messages = prompts.suggest(lines, {
       myContext: settings.get("myContext"),
@@ -588,7 +590,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     if (interview) {
       let result;
       try {
-        result = await chat(messages, { fast: false, interview: true, maxTokens: more ? 1300 : 850, temperature: 0.1, onDelta: stream(rid), search: false });
+        result = await chat(messages, { fast: false, interview: true, deadlineSignal, maxTokens: more ? 1300 : 850, temperature: 0.1, onDelta: stream(rid), search: false });
       } catch (err) {
         return {
           text: "## Responda\nEN: Could you please repeat that a little more slowly?\nPT: Você poderia repetir um pouco mais devagar, por favor.",

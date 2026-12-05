@@ -1,0 +1,41 @@
+{
+  "measured_at": "2026-12-05",
+  "fixture": "test/fixtures/asr/pt-br-kokoro-pf-dora.wav",
+  "fixture_sha256": "9667f71a1297cf904e0c33c1cee08360491a88c3500bc13d01c2570757cc77bd",
+  "audio_duration_seconds": 4.75,
+  "audio_format": "mono PCM16 WAV, 24000 Hz",
+  "reference_text": "A reunião começa às nove horas. A equipe revisa o orçamento na sexta-feira.",
+  "machine": {
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor",
+    "ram_gib": 15.9,
+    "os": "Microsoft Windows 10 Pro 10.0.19045"
+  },
+  "runtime": {
+    "python": "3.12.10",
+    "faster_whisper": "1.2.1",
+    "model_id": "Systran/faster-whisper-small",
+    "model_cache_snapshot": "536b0662742c02347bc0e980a01041f333bce120",
+    "model_loading": "local_files_only",
+    "device": "cpu",
+    "compute_type": "int8"
+  },
+  "reproducible_benchmark": {
+    "command": "python scripts/benchmark-local-asr.py test/fixtures/asr/pt-br-kokoro-pf-dora.wav",
+    "load_seconds": 1.532,
+    "inference_seconds": 2.459,
+    "rtf": 0.518,
+    "peak_working_set_bytes": 737480704,
+    "detected_language": "pt",
+    "recognized_text": "A reunião começa às 9 horas. A equipe revisa o orçamento na sexta-feira."
+  },
+  "adapter_smoke_run": {
+    "command": "node -e with transcribeLocal on the same fixture",
+    "status": "not remeasured with licensed fixture because INV-1B owns active Electron processes; prior SAPI run discarded"
+  },
+  "proposed_target": {
+    "rtf": 0.62,
+    "basis": "20% margin over measured 0.518 RTF in the model-only baseline",
+    "status": "proposed, not approved"
+  },
+  "acceptance": "Blocked pending explicit target approval, end-to-end measurement, adapter integration and QA"
+}

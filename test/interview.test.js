@@ -223,12 +223,12 @@ test("entrevista: 429 no 120b espera só o retry-after curto e cai para o Gemini
   assert.equal(r.ok, true);
   assert.deepEqual(calls.map((c) => c.p), ["groq", "groq", "gemini"]);
   assert.equal(calls[0].tries, 2);
-  assert.equal(calls[0].timeoutMs, 8000);
+  assert.equal(calls[0].timeoutMs, 1500);
   assert.equal(calls[1].m, "qwen/qwen3.8-27b");
-  assert.equal(calls[1].timeoutMs, 8000);
+  assert.equal(calls[1].timeoutMs, 1500);
   assert.equal(calls[2].m, "gemini-flash-lite-latest");
   assert.equal(calls[2].tries, 1);
-  assert.equal(calls[2].timeoutMs, 12000);
+  assert.equal(calls[2].timeoutMs, 3000);
   assert.equal(calls[2].noThinking, true);
   assert.match(r.provider, /Gemini/);
 });
@@ -254,10 +254,174 @@ test("entrevista: timeouts Groq simulados terminam rápido com resposta segura E
   }
   assert.ok(Date.now() - started < 9000);
   assert.equal(calls.length, 3);
-  assert.ok(calls.every((opts) => opts.timeoutMs === 8000));
+  assert.ok(calls.every((opts) => opts.timeoutMs === 1500));
   assert.equal(r.ok, true);
   assert.match(r.text, /Could you please repeat that a little more slowly\?/);
   assert.match(r.text, /Você poderia repetir um pouco mais devagar/);
   assert.doesNotMatch(r.text, /timeout sintético/);
   assert.match(r.warn, /A IA demorou demais para responder/);
+});
+
+test("entrevista: transporte pendurado aborta retries e cadeia dentro do deadline monotônico", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "helios-interview-deadline-"));
+  const { meetings, vault, handlers } = await setupHost(dir);
+  await vault.setKey("groq", "gsk-test-interview");
+  const created = meetings.create({ title: "Entrevista", playbook: "entrevista-rh", consented: true });
+  await handlers.get("meetings:start")(null, created.id);
+
+  const real = {
+    now: Date.now, setTimeout: global.setTimeout, clearTimeout: global.clearTimeout,
+    fetch: global.fetch, signalTimeout: AbortSignal.timeout,
+  };
+  let now = 0;
+  let timerId = 0;
+  const timers = [];
+  const calls = [];
+  const hungSignals = [];
+  const setTimer = (fn, ms) => {
+    const timer = { id: ++timerId, at: now + Math.max(0, Number(ms) || 0), fn, canceled: false };
+    timers.push(timer);
+    return timer.id;
+  };
+  const clearTimer = (id) => { const timer = timers.find((item) => item.id === id); if (timer) timer.canceled = true; };
+  const tick = () => {
+    const timer = timers.filter((item) => !item.canceled).sort((a, b) => a.at - b.at)[0];
+    assert.ok(timer, "deadline scheduler must have a timer");
+    timer.canceled = true;
+    now = timer.at;
+    timer.fn();
+  };
+  const hangUntilAbort = (signal) => new Promise((resolve, reject) => {
+    hungSignals.push(signal);
+    if (signal.aborted) return reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  const realSetImmediate = setImmediate;
+  try {
+    Date.now = () => now;
+    global.setTimeout = setTimer;
+    global.clearTimeout = clearTimer;
+    Object.defineProperty(AbortSignal, "timeout", {
+      configurable: true, writable: true,
+      value(ms) {
+        const controller = new AbortController();
+        setTimer(() => controller.abort(new DOMException("timeout", "TimeoutError")), ms);
+        return controller.signal;
+      },
+    });
+    global.fetch = async (_url, options) => {
+      const model = JSON.parse(options.body).model;
+      calls.push(model);
+      const attempt = calls.filter((item) => item === model).length;
+      if (model !== "openai/gpt-oss-20b" && attempt === 1) {
+        return new Response("", { status: 429, headers: { "retry-after": "0.25" } });
+      }
+      return hangUntilAbort(options.signal);
+    };
+    let finished = false;
+    const started = now;
+    const pending = handlers.get("ai:suggest")(null, L([["them", "Tell me about yourself?"]]), "en", 0, false)
+      .then((result) => { finished = true; return result; });
+    for (let steps = 0; !finished && steps < 100; steps += 1) {
+      await new Promise((resolve) => realSetImmediate(resolve));
+      if (!finished) tick();
+    }
+    assert.equal(finished, true, "ai:suggest must settle under the controlled monotonic clock");
+    const r = await pending;
+    assert.ok(now - started < 9000, `fallback took ${now - started} ms`);
+    assert.equal(r.ms, now - started, "handler duration must use the controlled clock");
+    assert.ok(timers.some((timer) => timer.at === 8500), "hard interview deadline is 8500 ms");
+    assert.deepEqual(calls, [
+      "openai/gpt-oss-120b", "openai/gpt-oss-120b",
+      "qwen/qwen3.8-27b", "qwen/qwen3.8-27b",
+      "openai/gpt-oss-20b",
+    ]);
+    assert.equal(hungSignals.length, 3);
+    assert.ok(hungSignals.every((signal) => signal.aborted), "all hanging transports must end by abort");
+    assert.equal(r.ok, true);
+    assert.match(r.text, /Could you please repeat that a little more slowly\?/);
+    assert.match(r.text, /Você poderia repetir um pouco mais devagar/);
+    console.info(`[deadline-test] groq-chain elapsed=${now - started}ms; attempts=${calls.join(",")}; hanging transports=${hungSignals.length}; network=stubbed`);
+  } finally {
+    Date.now = real.now;
+    global.setTimeout = real.setTimeout;
+    global.clearTimeout = real.clearTimeout;
+    global.fetch = real.fetch;
+    Object.defineProperty(AbortSignal, "timeout", { configurable: true, writable: true, value: real.signalTimeout });
+  }
+});
+
+test("entrevista: deadline total encerra transporte Gemini pendurado aos 8,5 s", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "helios-interview-total-deadline-"));
+  const { meetings, vault, handlers } = await setupHost(dir);
+  await vault.setKey("groq", "gsk-test-interview");
+  await vault.setKey("gemini", "gm-test-interview");
+  const created = meetings.create({ title: "Entrevista", playbook: "entrevista-rh", consented: true });
+  await handlers.get("meetings:start")(null, created.id);
+
+  const real = { now: Date.now, setTimeout: global.setTimeout, clearTimeout: global.clearTimeout, fetch: global.fetch, signalTimeout: AbortSignal.timeout, geminiChat: providers.geminiChat };
+  let now = 0;
+  let timerId = 0;
+  const timers = [];
+  const calls = [];
+  let geminiSignal;
+  const setTimer = (fn, ms) => { const timer = { id: ++timerId, at: now + Math.max(0, Number(ms) || 0), fn, canceled: false }; timers.push(timer); return timer.id; };
+  const clearTimer = (id) => { const timer = timers.find((item) => item.id === id); if (timer) timer.canceled = true; };
+  const tick = () => {
+    const timer = timers.filter((item) => !item.canceled).sort((a, b) => a.at - b.at)[0];
+    assert.ok(timer, "deadline scheduler must have a timer");
+    timer.canceled = true;
+    now = timer.at;
+    timer.fn();
+  };
+  const realSetImmediate = setImmediate;
+  try {
+    Date.now = () => now;
+    global.setTimeout = setTimer;
+    global.clearTimeout = clearTimer;
+    Object.defineProperty(AbortSignal, "timeout", {
+      configurable: true, writable: true,
+      value(ms) {
+        const controller = new AbortController();
+        setTimer(() => controller.abort(new DOMException("timeout", "TimeoutError")), ms);
+        return controller.signal;
+      },
+    });
+    global.fetch = async (_url, options) => {
+      const model = JSON.parse(options.body).model;
+      calls.push(model);
+      return new Response("", { status: 429, headers: { "retry-after": "0.25" } });
+    };
+    providers.geminiChat = async (opts) => {
+      geminiSignal = opts.signal;
+      return new Promise((resolve, reject) => {
+        if (opts.signal.aborted) return reject(opts.signal.reason);
+        opts.signal.addEventListener("abort", () => reject(opts.signal.reason), { once: true });
+      });
+    };
+    let finished = false;
+    const started = now;
+    const pending = handlers.get("ai:suggest")(null, L([["them", "Tell me about yourself?"]]), "en", 0, false)
+      .then((result) => { finished = true; return result; });
+    for (let steps = 0; !finished && steps < 100; steps += 1) {
+      await new Promise((resolve) => realSetImmediate(resolve));
+      if (!finished) tick();
+    }
+    assert.equal(finished, true);
+    const r = await pending;
+    assert.equal(now - started, 8500, "fallback is returned as soon as the hard deadline expires");
+    assert.equal(r.ms, 8500);
+    assert.deepEqual(calls, ["openai/gpt-oss-120b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "qwen/qwen3.8-27b"]);
+    assert.equal(geminiSignal.aborted, true);
+    assert.equal(r.ok, true);
+    assert.match(r.text, /Could you please repeat that a little more slowly\?/);
+    console.info(`[deadline-test] all-provider-chain elapsed=${now - started}ms; groq-retries=${calls.length}; gemini=aborted; network=stubbed`);
+  } finally {
+    Date.now = real.now;
+    global.setTimeout = real.setTimeout;
+    global.clearTimeout = real.clearTimeout;
+    global.fetch = real.fetch;
+    providers.geminiChat = real.geminiChat;
+    Object.defineProperty(AbortSignal, "timeout", { configurable: true, writable: true, value: real.signalTimeout });
+  }
 });

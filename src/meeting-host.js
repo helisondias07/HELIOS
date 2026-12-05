@@ -279,17 +279,17 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     const current = cfg();
     const plan = [];
     if (interview && !imageBase64) {
-      // Tentativas Groq curtas; o deadline total de 8,5 s limita toda a cadeia de provedores.
+      // Cada chamada Groq respeita 8 s; o deadline de 8,5 s limita retries e toda a cadeia.
       // E2E real 18/11: 120b responde em ~2,4 s, mas o TPM (8k/min) estoura depois de 1–2 sugestões seguidas.
       // O 20b como reserva inventou fatos (time internacional, incidente no checkout), então ele fica por último.
       // Ordem: 120b (raciocínio baixo; se der 429 espera o retry-after curto, até 4 s) → Gemini (qualidade) → 20b.
-      if (current.groq) plan.push({ p: "groq", m: current.llmModel, tries: 2, maxWait: 250, timeoutMs: 1500, reasoning: "low" });
+      if (current.groq) plan.push({ p: "groq", m: current.llmModel, tries: 2, maxWait: 250, timeoutMs: 8000, reasoning: "low" });
       // 18/11: o 120b esgotou a cota DIÁRIA (TPD 200k) nos testes; Gemini passou a dar timeout de 12 s.
       // qwen3.8-27b (outra cota na Groq) respondeu em ~1,7 s sem inventar fatos → reserva principal da entrevista.
-      if (current.groq && INTERVIEW_ALT_MODEL && INTERVIEW_ALT_MODEL !== current.llmModel) plan.push({ p: "groq", m: INTERVIEW_ALT_MODEL, tries: 2, maxWait: 250, timeoutMs: 1500 });
+      if (current.groq && INTERVIEW_ALT_MODEL && INTERVIEW_ALT_MODEL !== current.llmModel) plan.push({ p: "groq", m: INTERVIEW_ALT_MODEL, tries: 2, maxWait: 250, timeoutMs: 8000 });
       // gemini-2.5-flash (VISION_MODEL) respondeu 404 em 18/11 para esta chave; o modelo configurado responde.
       if (current.gemini) plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 3000, noThinking: true });
-      if (current.groq) plan.push({ p: "groq", m: current.fastModel, tries: 1, timeoutMs: 1500, reasoning: "low" });
+      if (current.groq) plan.push({ p: "groq", m: current.fastModel, tries: 1, timeoutMs: 8000, reasoning: "low" });
     } else if (imageBase64) {
       if (!current.gemini) throw new Error("A análise de tela usa o Gemini. Cole a chave em Ajustes.");
       const models = [VISION_MODEL, current.geminiModel].filter((name, i, all) => name && all.indexOf(name) === i);

@@ -19,6 +19,72 @@ const { createVault } = require("../src/vault-store");
 const { registerMeeting } = require("../src/meeting-host");
 
 const L = (rows) => rows.map(([who, text], i) => ({ id: i + 1, who, text }));
+
+test("interview primary answers at 2.4s before the 8s Groq timeout", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "helios-interview-primary-latency-"));
+  const { meetings, vault, handlers } = await setupHost(dir);
+  await vault.setKey("groq", "gsk-test-interview");
+  const created = meetings.create({ title: "Entrevista", playbook: "entrevista-rh", consented: true });
+  await handlers.get("meetings:start")(null, created.id);
+  const real = { now: Date.now, setTimeout: global.setTimeout, clearTimeout: global.clearTimeout, fetch: global.fetch, signalTimeout: AbortSignal.timeout };
+  let now = 0;
+  let timerId = 0;
+  const timers = [];
+  let requestSignal;
+  const setTimer = (fn, ms) => {
+    const timer = { id: ++timerId, at: now + Math.max(0, Number(ms) || 0), fn, canceled: false };
+    timers.push(timer);
+    return timer.id;
+  };
+  const clearTimer = (id) => { const timer = timers.find((item) => item.id === id); if (timer) timer.canceled = true; };
+  const tick = () => {
+    const timer = timers.filter((item) => !item.canceled).sort((a, b) => a.at - b.at)[0];
+    assert.ok(timer, "fake clock must have a provider or request deadline");
+    timer.canceled = true;
+    now = timer.at;
+    timer.fn();
+  };
+  const realSetImmediate = setImmediate;
+  try {
+    Date.now = () => now;
+    global.setTimeout = setTimer;
+    global.clearTimeout = clearTimer;
+    Object.defineProperty(AbortSignal, "timeout", {
+      configurable: true, writable: true,
+      value(ms) {
+        const controller = new AbortController();
+        setTimer(() => controller.abort(new DOMException("timeout", "TimeoutError")), ms);
+        return controller.signal;
+      },
+    });
+    global.fetch = (_url, options) => {
+      requestSignal = options.signal;
+      return new Promise((resolve) => setTimer(() => resolve(new Response(JSON.stringify({ choices: [{ message: { content: "Primary answer." } }] }), { status: 200 })), 2400));
+    };
+    let finished = false;
+    const pending = handlers.get("ai:suggest")(null, L([["them", "Tell me about yourself?"]]), "en", 0, false)
+      .then((result) => { finished = true; return result; });
+    for (let steps = 0; !finished && steps < 20; steps += 1) {
+      await new Promise((resolve) => realSetImmediate(resolve));
+      if (!finished) tick();
+    }
+    const result = await pending;
+    assert.equal(now, 2400, "primary response resolves at the documented latency");
+    assert.equal(requestSignal.aborted, false, "per-call timeout leaves the primary request alive at 2.4s");
+    assert.ok(timers.some((timer) => timer.at === 8000), "Groq per-call timeout remains 8000ms");
+    assert.equal(result.ok, true);
+    assert.equal(result.text, "Primary answer.");
+    assert.match(result.provider, /120b/);
+    console.info(`[deadline-test] primary-response elapsed=${now}ms; groq-timeout=8000ms; network=stubbed`);
+  } finally {
+    Date.now = real.now;
+    global.setTimeout = real.setTimeout;
+    global.clearTimeout = real.clearTimeout;
+    global.fetch = real.fetch;
+    Object.defineProperty(AbortSignal, "timeout", { configurable: true, writable: true, value: real.signalTimeout });
+  }
+});
+
 const read = (...parts) => fs.readFileSync(path.join(__dirname, "..", ...parts), "utf8");
 const fakeSafeStorage = {
   isEncryptionAvailable: () => true,
@@ -223,9 +289,9 @@ test("entrevista: 429 no 120b espera só o retry-after curto e cai para o Gemini
   assert.equal(r.ok, true);
   assert.deepEqual(calls.map((c) => c.p), ["groq", "groq", "gemini"]);
   assert.equal(calls[0].tries, 2);
-  assert.equal(calls[0].timeoutMs, 1500);
+  assert.equal(calls[0].timeoutMs, 8000);
   assert.equal(calls[1].m, "qwen/qwen3.8-27b");
-  assert.equal(calls[1].timeoutMs, 1500);
+  assert.equal(calls[1].timeoutMs, 8000);
   assert.equal(calls[2].m, "gemini-flash-lite-latest");
   assert.equal(calls[2].tries, 1);
   assert.equal(calls[2].timeoutMs, 3000);
@@ -254,7 +320,7 @@ test("entrevista: timeouts Groq simulados terminam rápido com resposta segura E
   }
   assert.ok(Date.now() - started < 9000);
   assert.equal(calls.length, 3);
-  assert.ok(calls.every((opts) => opts.timeoutMs === 1500));
+  assert.ok(calls.every((opts) => opts.timeoutMs === 8000));
   assert.equal(r.ok, true);
   assert.match(r.text, /Could you please repeat that a little more slowly\?/);
   assert.match(r.text, /Você poderia repetir um pouco mais devagar/);
@@ -331,12 +397,8 @@ test("entrevista: transporte pendurado aborta retries e cadeia dentro do deadlin
     assert.ok(now - started < 9000, `fallback took ${now - started} ms`);
     assert.equal(r.ms, now - started, "handler duration must use the controlled clock");
     assert.ok(timers.some((timer) => timer.at === 8500), "hard interview deadline is 8500 ms");
-    assert.deepEqual(calls, [
-      "openai/gpt-oss-120b", "openai/gpt-oss-120b",
-      "qwen/qwen3.8-27b", "qwen/qwen3.8-27b",
-      "openai/gpt-oss-20b",
-    ]);
-    assert.equal(hungSignals.length, 3);
+    assert.deepEqual(calls, ["openai/gpt-oss-120b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
+    assert.equal(hungSignals.length, 1, "global deadline ends the in-flight retry before fallback providers");
     assert.ok(hungSignals.every((signal) => signal.aborted), "all hanging transports must end by abort");
     assert.equal(r.ok, true);
     assert.match(r.text, /Could you please repeat that a little more slowly\?/);

@@ -143,7 +143,8 @@ function renderLine(l) {
   if (!el) {
     el = document.createElement("div");
     el.dataset.id = l.id;
-    box.appendChild(el);
+    const next = [...box.children].find((item) => Number(item.dataset.id) > Number(l.id));
+    box.insertBefore(el, next || null);
   }
   el.className = `line ${l.who || ""} plain`;
   const mainText = l.pt || l.text;
@@ -224,14 +225,19 @@ async function runAI(title, fn, { more = null, asked = "" } = {}) {
   const rid = ++state.rid;
   const t0 = Date.now();
   let firstAt = 0;
-  deltaHandlers.set(rid, (t) => { if (!firstAt) firstAt = Date.now(); paintAnswer(t, true); });
+  deltaHandlers.set(rid, (t) => {
+    if (rid !== state.rid) return;
+    if (!firstAt) firstAt = Date.now();
+    paintAnswer(t, true);
+  });
   state.aiBusy = true;
   let r;
   try { r = await fn(rid); }
   finally {
-    state.aiBusy = false;
+    if (rid === state.rid) state.aiBusy = false;
     deltaHandlers.delete(rid);
   }
+  if (rid !== state.rid) return r;
   diag("ai", { title, ms: Date.now() - t0, firstMs: firstAt ? firstAt - t0 : null, ok: r && r.ok, provider: r && r.provider });
   if (state.autoPending) {
     state.autoPending = false;

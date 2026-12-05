@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const { redact } = require("../server/util");
 
 const ROLLING_MIN_UNCOVERED_CHARS = 1000;
@@ -50,15 +51,60 @@ function rollingSummaryPrompt(previousSummary, newLines) {
   ];
 }
 
-function effectiveRollingSummary({ lines = [], recentLines = [], savedSummary = "", summarizedCount = 0 } = {}) {
+function cursorFor(line) {
+  return line && line.id != null ? String(line.id) : "";
+}
+
+function prefixSignature(lines) {
+  const stable = (Array.isArray(lines) ? lines : []).map((line) => [
+    cursorFor(line),
+    String((line && line.who) || ""),
+    String((line && line.at) || ""),
+    String((line && line.text) || ""),
+  ]);
+  return crypto.createHash("sha256").update(JSON.stringify(stable)).digest("hex");
+}
+
+function rollingPosition(olderLines, { summarizedCount = 0, cursorId = "", signature = "" } = {}) {
+  const legacyCount = Math.min(olderLines.length, Math.max(0, Number(summarizedCount) || 0));
+  let index = -1;
+  const savedCursor = String(cursorId || "");
+  if (savedCursor) {
+    index = olderLines.findIndex((line) => cursorFor(line) === savedCursor);
+    if (index < 0) {
+      const priorId = Number(savedCursor);
+      const liveIds = olderLines.map(cursorFor).filter(Boolean).map(Number);
+      const smallestLiveId = liveIds.reduce((smallest, id) => Math.min(smallest, id), Infinity);
+      if (Number.isFinite(priorId) && Number.isFinite(smallestLiveId) && smallestLiveId > priorId) {
+        return { index: -1, count: 0, cursorId: "", signature: "", reset: false, clipped: true };
+      }
+    }
+  } else if (legacyCount) {
+    index = legacyCount - 1;
+  }
+
+  const invalid = (savedCursor && index < 0)
+    || (index >= 0 && signature && prefixSignature(olderLines.slice(0, index + 1)) !== signature);
+  if (invalid) return { index: -1, count: 0, cursorId: "", signature: "", reset: true };
+
+  return {
+    index,
+    count: index + 1,
+    cursorId: index >= 0 ? (savedCursor || cursorFor(olderLines[index])) : "",
+    signature: index >= 0 ? (signature || prefixSignature(olderLines.slice(0, index + 1))) : "",
+    reset: false,
+  };
+}
+
+function effectiveRollingSummary({ lines = [], recentLines = [], savedSummary = "", summarizedCount = 0, cursorId = "", signature = "" } = {}) {
   const all = Array.isArray(lines) ? lines : [];
   const recLen = Array.isArray(recentLines) ? recentLines.length : 0;
-  const olderEnd = Math.max(0, all.length - recLen);
-  if (olderEnd === 0) return "";
-  const safeIdx = Math.min(olderEnd, Math.max(0, Number(summarizedCount) || 0));
-  const uncovered = all.slice(safeIdx, olderEnd);
+  const olderLines = all.slice(0, Math.max(0, all.length - recLen));
+  if (!olderLines.length) return "";
+  const position = rollingPosition(olderLines, { summarizedCount, cursorId, signature });
+  const uncovered = olderLines.slice(position.index + 1);
   const parts = [];
-  if (savedSummary && String(savedSummary).trim()) {
+  if (!position.reset && savedSummary && String(savedSummary).trim()) {
     parts.push(redact(String(savedSummary).trim()).slice(0, ROLLING_SUMMARY_MAX));
   }
   if (uncovered.length) {
@@ -68,19 +114,108 @@ function effectiveRollingSummary({ lines = [], recentLines = [], savedSummary = 
   return parts.join("\n").slice(0, 1300);
 }
 
-async function advanceRollingState({ lines = [], recentCount = 0, savedSummary = "", summarizedCount = 0, chatFn } = {}) {
+async function advanceRollingState({ lines = [], recentCount = 0, savedSummary = "", summarizedCount = 0, cursorId = "", signature = "", chatFn } = {}) {
   const all = Array.isArray(lines) ? lines : [];
   const olderEnd = Math.max(0, all.length - Math.max(0, recentCount));
-  const startIdx = Math.min(olderEnd, Math.max(0, Number(summarizedCount) || 0));
-  const deltaLines = all.slice(startIdx, olderEnd);
+  const olderLines = all.slice(0, olderEnd);
+  const position = rollingPosition(olderLines, { summarizedCount, cursorId, signature });
+  const priorSummary = position.reset ? "" : (savedSummary || "");
+  const deltaLines = olderLines.slice(position.index + 1);
   const deltaChars = deltaLines.reduce((sum, l) => sum + String((l && l.text) || "").length, 0);
   if (!chatFn || deltaChars < ROLLING_MIN_UNCOVERED_CHARS) {
-    return { updated: false, summary: savedSummary || "", count: startIdx };
+    return {
+      updated: false,
+      reset: position.reset,
+      summary: priorSummary,
+      count: position.count,
+      cursorId: position.cursorId,
+      signature: position.signature,
+    };
   }
-  const r = await chatFn(rollingSummaryPrompt(savedSummary, deltaLines), { fast: true, maxTokens: 320 });
+  const r = await chatFn(rollingSummaryPrompt(priorSummary, deltaLines), { fast: true, maxTokens: 320 });
   const next = redact(String((r && r.text) || "").trim()).slice(0, ROLLING_SUMMARY_MAX);
-  if (!next) return { updated: false, summary: savedSummary || "", count: startIdx };
-  return { updated: true, summary: next, count: olderEnd };
+  if (!next) {
+    return {
+      updated: false,
+      reset: position.reset,
+      summary: priorSummary,
+      count: position.count,
+      cursorId: position.cursorId,
+      signature: position.signature,
+    };
+  }
+  return {
+    updated: true,
+    reset: position.reset,
+    summary: next,
+    count: olderEnd,
+    cursorId: cursorFor(olderLines[olderEnd - 1]),
+    signature: prefixSignature(olderLines),
+  };
+}
+
+function createRollingQueue() {
+  const workers = new Map();
+
+  async function drain(entry) {
+    while (entry.dirty) {
+      entry.dirty = false;
+      const revision = entry.revision;
+      const job = entry.latest;
+      try {
+        const state = typeof job.loadState === "function" ? await job.loadState() : {};
+        const result = await advanceRollingState({
+          ...state,
+          ...job,
+          lines: job.lines,
+          chatFn: job.chatFn,
+        });
+        if (revision !== entry.revision) {
+          entry.dirty = true;
+          continue;
+        }
+        if (result.updated || result.reset) await job.save(result);
+      } catch (error) {
+        if (revision !== entry.revision) {
+          entry.dirty = true;
+          continue;
+        }
+        if (typeof job.onError === "function") job.onError(error);
+      }
+    }
+  }
+
+  function launch(key, entry) {
+    entry.running = true;
+    entry.promise = drain(entry).finally(() => {
+      entry.running = false;
+      if (entry.dirty) launch(key, entry);
+      else workers.delete(key);
+    });
+  }
+
+  function schedule(sessionId, job) {
+    const key = String(sessionId || "__memory__");
+    const snapshotKey = `${Math.max(0, Number(job.recentCount) || 0)}:${prefixSignature(job.lines)}`;
+    let entry = workers.get(key);
+    if (!entry) {
+      entry = { dirty: false, revision: 0, running: false, latest: null, latestKey: "", promise: Promise.resolve() };
+      workers.set(key, entry);
+    }
+    if (entry.running && entry.latestKey === snapshotKey) return entry.promise;
+    entry.latest = job;
+    entry.latestKey = snapshotKey;
+    entry.revision += 1;
+    entry.dirty = true;
+    if (!entry.running) launch(key, entry);
+    return entry.promise;
+  }
+
+  async function whenIdle() {
+    while (workers.size) await Promise.all([...workers.values()].map((entry) => entry.promise));
+  }
+
+  return { schedule, whenIdle };
 }
 
 function splitTranscriptChunks(lines, maxChunkChars = CHUNK_MAX_CHARS) {
@@ -131,8 +266,11 @@ module.exports = {
   formatLines,
   compactOlderLines,
   rollingSummaryPrompt,
+  prefixSignature,
+  rollingPosition,
   effectiveRollingSummary,
   advanceRollingState,
+  createRollingQueue,
   splitTranscriptChunks,
   chunkSummaryPrompt,
 };

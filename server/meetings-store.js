@@ -125,6 +125,8 @@ function publicSession(row) {
     screenSourceId: String(row.screenSourceId || ""),
     rollingSummary: String(row.rollingSummary || ""),
     rollingCount: Number(row.rollingCount) || 0,
+    rollingCursorId: String(row.rollingCursorId || ""),
+    rollingSignature: String(row.rollingSignature || ""),
     status: row.status,
     captureMic: Boolean(row.captureMic),
     captureSystem: Boolean(row.captureSystem),
@@ -170,6 +172,8 @@ function createMeetingsStore(dataDir) {
       screenSourceId: String(input.screenSourceId || "").slice(0, 200),
       rollingSummary: "",
       rollingCount: 0,
+      rollingCursorId: "",
+      rollingSignature: "",
       status: "prep",
       captureMic: input.captureMic !== false,
       captureSystem: input.captureSystem !== false,
@@ -204,6 +208,8 @@ function createMeetingsStore(dataDir) {
     if (typeof patch.screenSourceId === "string") row.screenSourceId = patch.screenSourceId.slice(0, 200);
     if (typeof patch.rollingSummary === "string") row.rollingSummary = patch.rollingSummary.slice(0, 1500);
     if (typeof patch.rollingCount === "number") row.rollingCount = Math.max(0, Math.round(patch.rollingCount));
+    if (typeof patch.rollingCursorId === "string") row.rollingCursorId = patch.rollingCursorId.slice(0, 120);
+    if (typeof patch.rollingSignature === "string") row.rollingSignature = patch.rollingSignature.slice(0, 64);
     if (typeof patch.captureMic === "boolean") row.captureMic = patch.captureMic;
     if (typeof patch.captureSystem === "boolean") row.captureSystem = patch.captureSystem;
     if (typeof patch.captureScreen === "boolean") row.captureScreen = patch.captureScreen;

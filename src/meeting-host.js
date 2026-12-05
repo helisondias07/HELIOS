@@ -92,8 +92,8 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
 
   let personalInfo = { path: personalPath(), chars: 0, truncated: false };
   let activeSessionId = "";
-  let rollingBusy = false;
-  const memRolling = { sessionId: "", summary: "", count: 0 };
+  const rollingQueue = rolling.createRollingQueue();
+  const memRolling = new Map();
 
   function loadPersonal() {
     const file = personalPath();
@@ -188,55 +188,68 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     return [extras.formality, pb && pb.liveHint, extras.block, notesBlock].filter(Boolean).join("\n");
   };
 
-  function getRollingState() {
-    const session = activeSessionId ? meetings.get(activeSessionId) : null;
+  function getRollingState(sessionId = activeSessionId) {
+    const session = sessionId ? meetings.get(sessionId) : null;
     if (session) {
-      return { summary: session.rollingSummary || "", count: session.rollingCount || 0 };
+      return {
+        savedSummary: session.rollingSummary || "",
+        summarizedCount: session.rollingCount || 0,
+        cursorId: session.rollingCursorId || "",
+        signature: session.rollingSignature || "",
+      };
     }
-    if (memRolling.sessionId !== activeSessionId) {
-      memRolling.sessionId = activeSessionId;
-      memRolling.summary = "";
-      memRolling.count = 0;
-    }
-    return { summary: memRolling.summary, count: memRolling.count };
+    return memRolling.get(String(sessionId || "__memory__")) || {
+      savedSummary: "",
+      summarizedCount: 0,
+      cursorId: "",
+      signature: "",
+    };
   }
 
-  function maybeRefreshRolling(lines) {
-    if (rollingBusy || !Array.isArray(lines) || lines.length < 6) return;
+  function maybeRefreshRolling(lines, sessionId = activeSessionId) {
+    if (!Array.isArray(lines) || lines.length < 6) return;
     const rec = prompts.recent(lines);
     if (rec.length >= lines.length) return;
-    const st = getRollingState();
-    const sid = activeSessionId;
-    rollingBusy = true;
-    rolling.advanceRollingState({
-      lines,
+    const sid = String(sessionId || "");
+    rollingQueue.schedule(sid, {
+      lines: lines.map((line) => (line && typeof line === "object" ? { ...line } : line)),
       recentCount: rec.length,
-      savedSummary: st.summary,
-      summarizedCount: st.count,
+      loadState: () => getRollingState(sid),
       chatFn: (msgs, opts) => chat(msgs, opts),
-    }).then((res) => {
-      if (!res || !res.updated) return;
-      if (sid && meetings.get(sid)) {
-        meetings.update(sid, { rollingSummary: res.summary, rollingCount: res.count });
-      } else {
-        memRolling.sessionId = sid;
-        memRolling.summary = res.summary;
-        memRolling.count = res.count;
-      }
-    }).catch(() => { /* fallback determinístico permanece ativo */ })
-      .finally(() => { rollingBusy = false; });
+      save: (res) => {
+        if (!res || (!res.updated && !res.reset)) return;
+        const state = {
+          savedSummary: res.summary || "",
+          summarizedCount: res.count || 0,
+          cursorId: res.cursorId || "",
+          signature: res.signature || "",
+        };
+        if (sid && meetings.get(sid)) {
+          meetings.update(sid, {
+            rollingSummary: state.savedSummary,
+            rollingCount: state.summarizedCount,
+            rollingCursorId: state.cursorId,
+            rollingSignature: state.signature,
+          });
+        } else {
+          memRolling.set(sid || "__memory__", state);
+        }
+      },
+      onError: () => { /* deterministic fallback remains active; cursor does not advance */ },
+    });
   }
-
   function rollingFor(lines) {
     const list = Array.isArray(lines) ? lines : [];
     const rec = prompts.recent(list);
-    const st = getRollingState();
-    maybeRefreshRolling(list);
+    const st = getRollingState(activeSessionId);
+    maybeRefreshRolling(list, activeSessionId);
     return rolling.effectiveRollingSummary({
       lines: list,
       recentLines: rec,
-      savedSummary: st.summary,
-      summarizedCount: st.count,
+      savedSummary: st.savedSummary,
+      summarizedCount: st.summarizedCount,
+      cursorId: st.cursorId,
+      signature: st.signature,
     });
   }
 
@@ -903,7 +916,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     const targetId = id || activeSessionId;
     if (!targetId || !meetings.get(targetId)) return null;
     const res = meetings.syncLines(targetId, lines);
-    maybeRefreshRolling(meetings.get(targetId)?.lines || lines);
+    maybeRefreshRolling(meetings.get(targetId)?.lines || lines, targetId);
     return res;
   });
 

@@ -6,6 +6,7 @@ const { readJson, writeJson } = require("../server/util");
 
 const DEFAULTS = {
   closeToTray: true,
+  hideFromScreenSharing: true,
   provider: "groq",
   sttModel: "whisper-large-v3-turbo",
   llmModel: "openai/gpt-oss-120b",
@@ -30,7 +31,7 @@ const DEFAULTS = {
 };
 
 const NUMBER_KEYS = new Set(["chunkSeconds", "opacity", "translateHistory", "translateContextChars"]);
-const BOOL_KEYS = new Set(["closeToTray", "translate", "captureMic", "captureSystem", "captureScreen", "includeClipboard"]);
+const BOOL_KEYS = new Set(["closeToTray", "hideFromScreenSharing", "translate", "captureMic", "captureSystem", "captureScreen", "includeClipboard"]);
 
 function createSettings(dir) {
   const file = path.join(dir, "settings.json");

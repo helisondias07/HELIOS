@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { applyMeetingProtection, meetingBrowserOptions, closeMeetingWindow, mainBrowserOptions } = require("../src/meeting-window");
+const { applyMeetingProtection, applyWindowProtection, applyProtectionToWindows, meetingBrowserOptions, closeMeetingWindow, mainBrowserOptions } = require("../src/meeting-window");
 const { createSettings } = require("../src/settings-store");
 const { suggest, ask, researchTopic, summary } = require("../src/meeting-prompts");
 const { voiceScreenPlan, tooSmall, MIN_AUDIO_BYTES } = require("../src/meeting-host");
@@ -21,17 +21,48 @@ test("a pílula fica fora da captura e da barra de tarefas", () => {
     setAlwaysOnTop(value, level) { calls.push(["top", value, level]); },
     setVisibleOnAllWorkspaces(value) { calls.push(["spaces", value]); },
   };
-  const on = applyMeetingProtection(win, {});
+  const on = applyMeetingProtection(win, true);
   assert.equal(on.contentProtection, true);
   assert.equal(on.skipTaskbar, true);
   assert.equal(calls[2][2], "screen-saver");
   const pill = meetingBrowserOptions();
-  assert.equal(pill.skipTaskbar, true);
+  assert.equal(pill.skipTaskbar, false);
   assert.equal(pill.alwaysOnTop, true);
   const main = mainBrowserOptions();
   assert.equal(main.title, "HELIOS");
-  const off = applyMeetingProtection(win, { HELIOS_NO_PROTECT: "1" });
+  const off = applyMeetingProtection(win, false);
   assert.equal(off.contentProtection, false);
+  assert.equal(off.skipTaskbar, false);
+  assert.deepEqual(calls.slice(-4, -2), [["protect", false], ["skip", false]]);
+  assert.equal(main.skipTaskbar, false);
+});
+
+test("a proteção de captura alterna taskbar e aplica-se a todas as janelas abertas", () => {
+  const makeWindow = () => {
+    const calls = [];
+    return { calls, setContentProtection: (value) => calls.push(["protect", value]), setSkipTaskbar: (value) => calls.push(["skip", value]) };
+  };
+  const main = makeWindow();
+  const meeting = makeWindow();
+  const popup = makeWindow();
+
+  assert.deepEqual(applyProtectionToWindows([main, meeting, popup], true), [
+    { contentProtection: true, skipTaskbar: true },
+    { contentProtection: true, skipTaskbar: true },
+    { contentProtection: true, skipTaskbar: true },
+  ]);
+  assert.deepEqual([main, meeting, popup].map((win) => win.calls), [
+    [["protect", true], ["skip", true]],
+    [["protect", true], ["skip", true]],
+    [["protect", true], ["skip", true]],
+  ]);
+  applyProtectionToWindows([main, meeting, popup], false);
+  assert.deepEqual([main, meeting, popup].map((win) => win.calls.slice(-2)), [
+    [["protect", false], ["skip", false]],
+    [["protect", false], ["skip", false]],
+    [["protect", false], ["skip", false]],
+  ]);
+  assert.deepEqual(applyWindowProtection(null, false), { contentProtection: false, skipTaskbar: false });
 });
 
 test("fechar avisa a página para parar a captura e esconde a janela", () => {
@@ -75,6 +106,8 @@ test("overlay encerra captura no X e no stop da janela", () => {
 test("janela principal é só reunião: preparação, histórico e ajustes", () => {
   const html = read("renderer", "index.html");
   const app = read("renderer", "app.js");
+  const main = read("src", "main.js");
+  const host = read("src", "meeting-host.js");
   const mainPreload = read("src", "preload-main.cjs");
   assert.match(html, /Assistente de reuniões/);
   assert.match(html, /Iniciar reunião/);
@@ -83,6 +116,18 @@ test("janela principal é só reunião: preparação, histórico e ajustes", () 
   assert.match(app, /consented: true/);
   assert.match(app, /captureScreen: false/);
   assert.match(app, /Personalizar antes/);
+  assert.match(app, /Ocultar do compartilhamento de tela/);
+  assert.match(app, /hideFromScreenSharing: \$\("sHideFromScreenSharing"\)\.checked/);
+  assert.match(app, /sHideFromScreenSharing"\)\.onchange = async/);
+  assert.match(main, /applyMeetingProtection\(meetingWindow, settings\.get\("hideFromScreenSharing"\) !== false\)/);
+  assert.match(main, /browser-window-created/);
+  assert.match(main, /process\.env\.HELIOS_MOCK === "1" && process\.env\.HELIOS_TEST_HOME/);
+  assert.match(main, /app\.setPath\("documents", path\.join\(isolatedTestHome, "Documents"\)\)/);
+  assert.match(main, /importKeyFile\(path\.join\(isolatedTestHome \|\| app\.getPath\("home"\), "\.helios-keys\.json"\), vault\)/);
+  assert.match(main, /loadEnvFileUnlessMock\(process\.env/);
+  assert.match(main, /if \(!allowEnvKeyImport\(process\.env\)\)/);
+  assert.match(host, /applyScreenProtection\(next\.hideFromScreenSharing\)/);
+  assert.match(mainPreload, /setSettings/);
   assert.match(app, /avisou os participantes/i);
   assert.match(app, /Contexto de tela desta reunião/);
   assert.doesNotMatch(html + app + mainPreload, /vagas|ditado|candidatura|caixa de entrada|Montar time/i);
@@ -130,6 +175,22 @@ test("configurações recusam valores inválidos e não gravem chaves no JSON", 
   const disk = JSON.parse(fs.readFileSync(settings.file, "utf8"));
   assert.equal(disk.groq, undefined);
   assert.equal(disk.gemini, undefined);
+});
+
+test("ocultar do compartilhamento vem ligado por padrão e persiste ligado/desligado", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "helios-screen-protection-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const first = createSettings(root);
+  assert.equal(first.get("hideFromScreenSharing"), true);
+  assert.equal(first.publicView().hideFromScreenSharing, true);
+
+  first.update({ hideFromScreenSharing: false });
+  assert.equal(first.get("hideFromScreenSharing"), false);
+  assert.equal(createSettings(root).get("hideFromScreenSharing"), false);
+
+  const second = createSettings(root);
+  second.update({ hideFromScreenSharing: true });
+  assert.equal(createSettings(root).get("hideFromScreenSharing"), true);
 });
 
 test("transcrição descarta alucinação típica de silêncio", () => {

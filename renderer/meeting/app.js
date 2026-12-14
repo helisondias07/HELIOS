@@ -353,7 +353,7 @@ function findTechnicalMention(text) {
   ];
   const matches = known.flatMap((term) => {
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`\\b${escaped}\\b`, "i");
+    const re = new RegExp(`\\b${escaped}\\b`, "ig");
     const found = [];
     for (const match of source.matchAll(re)) found.push({ term, at: match.index, length: match[0].length });
     return found;

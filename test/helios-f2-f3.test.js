@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const vm = require("node:vm");
 const lineUtil = require("../renderer/meeting/lineutil");
 const prompts = require("../src/meeting-prompts");
 const { createMeetingsStore } = require("../server/meetings-store");
@@ -15,6 +16,19 @@ const { registerMeeting } = require("../src/meeting-host");
 const read = (...parts) => fs.readFileSync(path.join(__dirname, "..", ...parts), "utf8");
 
 const rendererSource = () => read("renderer", "meeting", "app.js");
+
+function extractBetweenFunctions(source, name, nextName) {
+  const start = source.indexOf(`function ${name}(`) >= 0
+    ? source.indexOf(`function ${name}(`)
+    : source.indexOf(`async function ${name}(`);
+  assert.notEqual(start, -1, `${name} exists`);
+  const functionStart = source.slice(start - 6, start) === "async " ? start - 6 : start;
+  const end = source.indexOf(`\nfunction ${nextName}(`, start) >= 0
+    ? source.indexOf(`\nfunction ${nextName}(`, start)
+    : source.indexOf(`\nasync function ${nextName}(`, start);
+  assert.ok(end > start, `${name} ends before ${nextName}`);
+  return source.slice(functionStart, end).trim();
+}
 
 test("F3: follow-up pede três perguntas curtas, ligadas à transcrição e sem inventar temas", () => {
   const transcript = [{ who: "them", text: "We use Kafka for event processing." }];
@@ -139,6 +153,40 @@ test("F2: UI supports opt-in remote captions with streaming and measured first-w
   assert.match(source, /captionOnly/);
 });
 
+test("F2: live caption updates first translated word and measures from captured audio end", async () => {
+  const source = rendererSource();
+  const updates = [];
+  const diagnostics = [];
+  const now = Date.now();
+  const state = {
+    trBusy: false, pendingTr: [{ id: 9, text: "We use Kafka for that.", captionOnly: true }], discard: false,
+    subtitleEnabled: true, subtitleLineId: 9, subtitleState: "waiting", subtitleText: "", translationRid: 0,
+    translationInFlightId: 0, lines: [{ id: 9, who: "them", lang: "en", audioEndedAt: now - 40 }],
+  };
+  const deltaHandlers = new Map();
+  const context = vm.createContext({
+    state, deltaHandlers, Date,
+    api: { translateBatch: async (_batch, _history, rid) => {
+      assert.ok(rid < 0);
+      deltaHandlers.get(rid)("1| A equipe usa ");
+      return { ok: true, items: [{ id: 9, pt: "A equipe usa Kafka para isso." }] };
+    } },
+    diag: (...args) => diagnostics.push(args),
+    setSubtitle: (text, status, id) => { updates.push({ text, status, id }); state.subtitleText = text; state.subtitleState = status; },
+    renderLine() {}, persistLinesNow() {}, clearTimeout() {}, setTimeout() {},
+  });
+  vm.runInContext(extractBetweenFunctions(source, "partialTranslation", "queueTranslate"), context);
+  vm.runInContext(extractBetweenFunctions(source, "flushTranslate", "persistLinesNow"), context);
+  await vm.runInContext("flushTranslate()", context);
+
+  assert.deepEqual(updates.map(({ status }) => status), ["streaming", "complete"]);
+  assert.equal(updates[0].text, "A equipe usa ");
+  assert.equal(updates[1].text, "A equipe usa Kafka para isso.");
+  assert.equal(diagnostics[0][0], "caption-first-word");
+  assert.ok(diagnostics[0][1].latencyMs >= 40);
+  assert.equal(state.lines[0].pt, undefined, "caption-only text is not written into the transcript");
+});
+
 test("F3: UI offers remote technical terms, wires research and exposes follow-up/recap shortcuts", () => {
   const html = read("renderer", "meeting", "index.html");
   const source = rendererSource();
@@ -150,4 +198,31 @@ test("F3: UI offers remote technical terms, wires research and exposes follow-up
   assert.match(source, /\$\("chipInsights"\)\.onclick = \(\) => runRecap\(\)/);
   assert.match(source, /e\.altKey && !typing && \(e\.key === "f" \|\| e\.key === "F"\)/);
   assert.match(source, /e\.altKey && !typing && \(e\.key === "r" \|\| e\.key === "R"\)/);
+});
+
+test("F3: only remote technical terms expose the research action", async () => {
+  const source = rendererSource();
+  const state = { termOffer: "" };
+  const button = { classList: { remove() {}, add() {} } };
+  const label = { textContent: "" };
+  const calls = [];
+  const context = vm.createContext({
+    state,
+    $: (id) => id === "termOfferText" ? label : button,
+    linesForAI: () => [{ who: "them", text: "We use Kafka for that." }],
+    runAI: (title, request) => { calls.push(title); return request(13); },
+    api: { research: (lines, term, rid) => { calls.push([lines, term, rid]); return { ok: true }; } },
+  });
+  vm.runInContext(extractBetweenFunctions(source, "findTechnicalMention", "offerTechnicalMention"), context);
+  vm.runInContext(extractBetweenFunctions(source, "offerTechnicalMention", "researchMention"), context);
+  vm.runInContext(extractBetweenFunctions(source, "researchMention", "runLiveCode"), context);
+  vm.runInContext('offerTechnicalMention({who:"me",text:"We use Kafka."})', context);
+  assert.equal(state.termOffer, "");
+  vm.runInContext('offerTechnicalMention({who:"them",text:"We use Kafka for that."})', context);
+  assert.equal(state.termOffer, "Kafka");
+  assert.equal(label.textContent, "Kafka");
+  await vm.runInContext("researchMention()", context);
+  assert.equal(state.termOffer, "");
+  assert.equal(calls[0], "O que é isso?");
+  assert.deepEqual(calls[1].slice(1), ["Kafka", 13]);
 });

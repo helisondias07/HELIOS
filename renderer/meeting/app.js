@@ -11,6 +11,8 @@ const state = {
   ended: false, notesDirtyTimer: null,
   diag: [], aiBusy: false, autoTimer: null, autoAskedId: 0, autoPending: false,
   conversationMode: false,
+  subtitleEnabled: false, subtitleState: "waiting", subtitleText: "", subtitleLineId: 0, translationRid: 0,
+  translationInFlightId: 0, termOffer: "",
 };
 // Diagnóstico do pipeline de áudio (anel curto, só em memória): bloco gravado → STT → linha / descarte.
 function diag(ev, data = {}) {
@@ -334,6 +336,56 @@ function researchTopic(customTopic = "") {
   return runAI("Consultar assunto", (rid) => api.research(linesForAI(), typed, rid), { asked: label });
 }
 
+function runFollowups() {
+  return runAI("Follow-up", (rid) => api.followups(linesForAI(), rid), { asked: "Três perguntas curtas para fazer agora" });
+}
+
+function runRecap() {
+  return runAI("Recap", (rid) => api.summary(linesForAI(), rid));
+}
+
+function findTechnicalMention(text) {
+  const source = String(text || "");
+  const known = [
+    "Google Cloud", "React Native", "PostgreSQL", "TypeScript", "Kubernetes", "JavaScript", "GraphQL",
+    "GitHub", "GitLab", "MongoDB", "MySQL", "Kafka", "Redis", "Docker", "Shopify", "Stripe", "AWS",
+    "Azure", "OpenAI", "Gemini", "Groq", "React", "Vue", "Svelte", "Wake", "Nuvemshop",
+  ];
+  const matches = known.flatMap((term) => {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`\\b${escaped}\\b`, "i");
+    const found = [];
+    for (const match of source.matchAll(re)) found.push({ term, at: match.index, length: match[0].length });
+    return found;
+  }).sort((a, b) => b.at - a.at || b.length - a.length);
+  if (matches.length) return matches[0].term;
+
+  const terms = /[A-Z][A-Za-z0-9+#.-]*(?:\s+[A-Z][A-Za-z0-9+#.-]*){0,2}/g;
+  const triggers = /(?:\buses?|\busing|\bbuilt with|\bbased on|\brunning on|\bdeploy(?:ed)? (?:to|on)|\bmigrat(?:e|ed) to|\bintegrat(?:e|ed) with|\bpartner(?:ed)? with|\bwork(?:ing)? with)\s*$/i;
+  const candidates = [];
+  for (const match of source.matchAll(terms)) {
+    if (triggers.test(source.slice(0, match.index))) candidates.push({ term: match[0].trim(), at: match.index });
+  }
+  return candidates.length ? candidates[candidates.length - 1].term : "";
+}
+
+function offerTechnicalMention(line) {
+  if (!line || line.who !== "them") return;
+  const term = findTechnicalMention(line.text);
+  if (!term || term === state.termOffer) return;
+  state.termOffer = term;
+  $("termOfferText").textContent = term;
+  $("termOffer").classList.remove("hidden");
+}
+
+function researchMention() {
+  const term = state.termOffer;
+  if (!term) return;
+  state.termOffer = "";
+  $("termOffer").classList.add("hidden");
+  return runAI("O que é isso?", (rid) => api.research(linesForAI(), term, rid), { asked: `O que é ${term}?` });
+}
+
 async function runLiveCode(customHint = "") {
   const hint = String(customHint || $("askInput").value || "").trim();
   if (hint && !customHint) $("askInput").value = "";
@@ -432,33 +484,124 @@ function shouldTranslateLine(line) {
   // Em entrevista, traduz também o microfone (chamada no viva-voz / celular perto do PC).
   return LineUtil.shouldTranslate(line, currentLang(), isInterviewSession());
 }
+function shouldCaptionLine(line) {
+  return Boolean(state.subtitleEnabled && line && line.who === "them" && line.lang === "en" && !line.pt);
+}
+function renderSubtitle() {
+  const box = $("subtitleBox");
+  if (!box) return;
+  const labels = { waiting: "PT · aguardando", streaming: "PT · ao vivo", complete: "PT", error: "PT · falha" };
+  box.dataset.state = state.subtitleState;
+  $("subtitleStatus").textContent = labels[state.subtitleState] || "PT";
+  $("subtitleText").textContent = state.subtitleText || (state.subtitleState === "waiting"
+    ? "A legenda aparecerá quando o outro falar em inglês."
+    : "");
+  box.classList.toggle("hidden", !state.subtitleEnabled);
+  $("chipSubtitle").classList.toggle("on", state.subtitleEnabled);
+  $("chipSubtitle").setAttribute("aria-pressed", String(state.subtitleEnabled));
+}
+function setSubtitle(text, status = "complete", lineId = 0) {
+  state.subtitleText = String(text || "");
+  state.subtitleState = status;
+  state.subtitleLineId = lineId || state.subtitleLineId;
+  renderSubtitle();
+}
+function toggleSubtitle() {
+  state.subtitleEnabled = !state.subtitleEnabled;
+  if (!state.subtitleEnabled) {
+    renderSubtitle();
+    return;
+  }
+  const lastRemote = [...state.lines].reverse().find((line) => line && line.who === "them");
+  if (lastRemote && lastRemote.pt) setSubtitle(lastRemote.pt, "complete", lastRemote.id);
+  else if (lastRemote && (lastRemote.lang === "en" || shouldCaptionLine(lastRemote))) {
+    setSubtitle("Traduzindo a última fala remota…", "streaming", lastRemote.id);
+    queueTranslate(lastRemote);
+  } else if (lastRemote && lastRemote.lang === "pt") setSubtitle(lastRemote.text, "complete", lastRemote.id);
+  else setSubtitle("", "waiting");
+  renderSubtitle();
+}
+function partialTranslation(raw) {
+  const firstLine = String(raw || "").split(/\r?\n/, 1)[0];
+  const match = firstLine.match(/^\s*1\s*[|.)-]\s*(.*)$/);
+  return match ? match[1].trimStart() : "";
+}
 function queueTranslate(line) {
-  if (!shouldTranslateLine(line) || !api.translateBatch) return;
-  state.pendingTr.push({ id: line.id, text: line.text });
+  const normal = shouldTranslateLine(line);
+  const captionOnly = !normal && shouldCaptionLine(line);
+  if (!normal && !captionOnly) {
+    if (state.subtitleEnabled && line && line.who === "them" && line.lang === "pt") setSubtitle(line.text, "complete", line.id);
+    return;
+  }
+  if (!api.translateBatch || !line || state.pendingTr.some((item) => item.id === line.id) || state.translationInFlightId === line.id) return;
+  if (state.subtitleEnabled && line.who === "them" && line.lang === "en") setSubtitle("Traduzindo…", "streaming", line.id);
+  state.pendingTr.push({ id: line.id, text: line.text, captionOnly });
   clearTimeout(state.trTimer);
   state.trTimer = setTimeout(flushTranslate, 140);
 }
 async function flushTranslate() {
   if (state.trBusy || !state.pendingTr.length || state.discard) return;
   state.trBusy = true;
-  const batch = state.pendingTr.splice(0, 6);
+  const batch = state.pendingTr.splice(0, 1);
+  const item = batch[0];
+  if (item.captionOnly && !state.subtitleEnabled) {
+    state.trBusy = false;
+    if (state.pendingTr.length && !state.discard) flushTranslate();
+    return;
+  }
+  const target = state.lines.find((line) => line.id === item.id);
+  state.translationInFlightId = item.id;
   const history = state.lines.slice(-6).map((l) => l.text);
+  const rid = -(++state.translationRid);
+  let streamed = "";
+  let firstWordAt = 0;
+  const endedAt = Number(target && target.audioEndedAt) || Date.now();
+  deltaHandlers.set(rid, (chunk) => {
+    streamed += String(chunk || "");
+    const text = partialTranslation(streamed);
+    if (!text || !target || target.who !== "them" || !state.subtitleEnabled || (state.subtitleLineId && state.subtitleLineId !== target.id)) return;
+    if (!firstWordAt && /\S/u.test(text)) {
+      firstWordAt = Date.now();
+      diag("caption-first-word", { id: target.id, latencyMs: Math.max(0, firstWordAt - endedAt) });
+    }
+    setSubtitle(text, "streaming", target.id);
+  });
   try {
-    const r = await api.translateBatch(batch, history, 0);
+    const r = await api.translateBatch(batch, history, rid);
     if (r && r.ok && Array.isArray(r.items)) {
       let changed = false;
       for (const item of r.items) {
         const target = state.lines.find((l) => l.id === item.id);
         if (target && item.pt) {
-          target.pt = item.pt;
-          renderLine(target);
-          changed = true;
+          if (!batch[0].captionOnly) {
+            target.pt = item.pt;
+            renderLine(target);
+            changed = true;
+          }
+          if (target.who === "them" && state.subtitleEnabled && (!state.subtitleLineId || state.subtitleLineId === target.id)) {
+            if (!firstWordAt) {
+              firstWordAt = Date.now();
+              diag("caption-first-word", { id: target.id, latencyMs: Math.max(0, firstWordAt - endedAt) });
+            }
+            setSubtitle(item.pt, "complete", target.id);
+          }
         }
       }
       if (changed) persistLinesNow();
+      if (!r.items.some((entry) => entry && entry.id === batch[0].id) && target && target.who === "them" && state.subtitleEnabled && (!state.subtitleLineId || state.subtitleLineId === target.id)) {
+        setSubtitle("Não foi possível traduzir esta fala. A transcrição original continua disponível.", "error", target.id);
+      }
+    } else if (target && target.who === "them" && state.subtitleEnabled && (!state.subtitleLineId || state.subtitleLineId === target.id)) {
+      setSubtitle("Não foi possível traduzir esta fala. A transcrição original continua disponível.", "error", target.id);
     }
-  } catch { /* mantém original */ }
+  } catch {
+    if (target && target.who === "them" && state.subtitleEnabled && (!state.subtitleLineId || state.subtitleLineId === target.id)) {
+      setSubtitle("Não foi possível traduzir esta fala. A transcrição original continua disponível.", "error", target.id);
+    }
+  }
   finally {
+    deltaHandlers.delete(rid);
+    state.translationInFlightId = 0;
     state.trBusy = false;
     if (state.pendingTr.length && !state.discard) flushTranslate();
   }
@@ -515,9 +658,9 @@ const sttQ = { me: [], them: [] };
 const sttOn = { me: false, them: false };
 function sttKey(who) { return who === "me" ? "me" : "them"; }
 function syncSttBusy() { state.sttBusy = (sttOn.me ? 1 : 0) + (sttOn.them ? 1 : 0); }
-function enqueueChunk(blob, who, retry = false) {
+function enqueueChunk(blob, who, retry = false, audioEndedAt = Date.now()) {
   const key = sttKey(who);
-  const packed = LineUtil.enqueueStt(sttQ[key], { blob, retry }, 4);
+  const packed = LineUtil.enqueueStt(sttQ[key], { blob, retry, audioEndedAt }, 4);
   sttQ[key] = packed.queue;
   if (packed.dropped) { diag("stt-drop", { who }); toastOnce("A transcrição atrasou. Sigo com o trecho mais recente."); }
   pumpStt(key);
@@ -528,7 +671,7 @@ async function pumpStt(who) {
   const job = sttQ[key].shift();
   sttOn[key] = true;
   syncSttBusy();
-  try { await handleChunk(job.blob, key, job.retry); }
+  try { await handleChunk(job.blob, key, job.retry, 0, job.audioEndedAt); }
   finally {
     sttOn[key] = false;
     syncSttBusy();
@@ -576,7 +719,7 @@ function makeRecorder(stream, ctx, analyserSrc, who) {
       clearTimeout(slot.timer);
       const blob = chunks.length ? new Blob(chunks, { type: mr.mimeType || "audio/webm" }) : null;
       diag("slot", { who, voicedMs: slot.voicedMs, ms: Date.now() - slot.startAt, bytes: blob ? blob.size : 0, sent: !!(slot.voicedMs >= 200 && blob) });
-      if (slot.voicedMs >= 200 && blob) enqueueChunk(blob, who);
+      if (slot.voicedMs >= 200 && blob) enqueueChunk(blob, who, false, Date.now());
     };
     try {
       mr.start();
@@ -676,7 +819,7 @@ function armAuto(lineId, since = Date.now()) {
   }, delay);
 }
 
-async function handleChunk(blob, who = "them", retried = false, forcedId = 0) {
+async function handleChunk(blob, who = "them", retried = false, forcedId = 0, audioEndedAt = Date.now()) {
   if (state.discard) return;
   const id = forcedId || ++seq;
   const t0 = Date.now();
@@ -688,7 +831,7 @@ async function handleChunk(blob, who = "them", retried = false, forcedId = 0) {
     if (!retried && !sttQ[sttKey(who)].length) {
       setPhase("limite da Groq…");
       await sleep(state.rateWaitMs);
-      return handleChunk(blob, who, true, id);
+      return handleChunk(blob, who, true, id, audioEndedAt);
     }
   }
   if (!r.ok) {
@@ -714,11 +857,13 @@ async function handleChunk(blob, who = "them", retried = false, forcedId = 0) {
   }
 
   const line = { id, who, text: stitched, lang: r.language || "", pt: "", at: new Date().toISOString() };
+  Object.defineProperty(line, "audioEndedAt", { value: audioEndedAt, enumerable: false });
   state.lines.push(line);
   state.lines.sort((a, b) => a.id - b.id);
   renderLine(line);
   persistLinesNow();
   queueTranslate(line);
+  offerTechnicalMention(line);
   diag("line", { who, id, lang: line.lang, text: stitched.slice(0, 120) });
   if (who === "me" && state.conversationMode) conversationQueue.enqueue(line.text);
   // Entrevista: pergunta nova do(a) entrevistador(a) → sugestão automática (fora da entrevista, só transcreve).
@@ -992,11 +1137,14 @@ function bind() {
   };
 
   $("chipSay").onclick = () => assist();
+  $("chipFollowup").onclick = () => runFollowups();
   $("chipResearch").onclick = () => researchTopic();
   $("chipCode").onclick = () => { openCard(true); showCode(); };
   $("chipConversation").onclick = () => setConversationMode(!state.conversationMode);
   $("btnGenGuide").onclick = () => runLiveCode();
-  $("chipInsights").onclick = () => runAI("Resumo", (rid) => api.summary(linesForAI(), rid));
+  $("chipInsights").onclick = () => runRecap();
+  $("chipSubtitle").onclick = () => toggleSubtitle();
+  $("termOffer").onclick = () => researchMention();
   $("chipNotes").onclick = () => { openCard(true); showNotes(!state.notesOpen); };
   $("chipTranscript").onclick = () => { openCard(true); showTranscript(!state.transcriptOpen); };
   $("chipShot").onclick = screenAsk;
@@ -1094,6 +1242,8 @@ function bind() {
     const el = document.activeElement;
     const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
     if (e.key === "Enter" && state.shotPending && !typing) { e.preventDefault(); shotSend(); return; }
+    if (e.altKey && !typing && (e.key === "f" || e.key === "F")) { e.preventDefault(); runFollowups(); return; }
+    if (e.altKey && !typing && (e.key === "r" || e.key === "R")) { e.preventDefault(); runRecap(); return; }
     if (e.altKey && (e.key === "s" || e.key === "S")) { e.preventDefault(); assist(); return; }
     if (e.altKey && (e.key === "p" || e.key === "P")) { e.preventDefault(); researchTopic(); return; }
     if (e.altKey && (e.key === "c" || e.key === "C")) { e.preventDefault(); runLiveCode(); return; }

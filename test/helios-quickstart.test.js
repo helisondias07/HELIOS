@@ -85,8 +85,9 @@ test("botão Resumo chama o endpoint estruturado mesmo depois de outra resposta"
     runAI: (title, request) => { calls.push([title]); return request(7); },
     api: { summary: async (lines, rid) => { calls.push(["summary", lines, rid]); return { ok: true }; } },
   });
+  vm.runInContext(extractFunction(source, "runRecap"), context);
   vm.runInContext(binding[0], context);
   await button.onclick();
-  assert.equal(calls[0][0], "Resumo");
+  assert.equal(calls[0][0], "Recap");
   assert.deepEqual(calls[1], ["summary", transcript, 7]);
 });

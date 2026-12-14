@@ -14,6 +14,8 @@ const { registerMeeting } = require("../src/meeting-host");
 
 const read = (...parts) => fs.readFileSync(path.join(__dirname, "..", ...parts), "utf8");
 
+const rendererSource = () => read("renderer", "meeting", "app.js");
+
 test("F3: follow-up pede três perguntas curtas, ligadas à transcrição e sem inventar temas", () => {
   const transcript = [{ who: "them", text: "We use Kafka for event processing." }];
   const messages = prompts.followups(transcript).map((message) => message.content).join("\n");
@@ -122,4 +124,30 @@ test("F2: tradução em streaming mantém o formato incremental por linha", () =
   assert.equal(lineUtil.shouldTranslate({ who: "them", lang: "en", pt: "" }, "auto"), true);
   assert.equal(lineUtil.shouldTranslate({ who: "them", lang: "pt", pt: "" }, "auto"), false);
   assert.equal(lineUtil.shouldTranslate({ who: "me", lang: "en", pt: "" }, "auto"), false);
+});
+
+test("F2: UI supports opt-in remote captions with streaming and measured first-word latency", () => {
+  const html = read("renderer", "meeting", "index.html");
+  const source = rendererSource();
+  assert.match(html, /id="chipSubtitle"[^>]*aria-pressed="false"/);
+  assert.match(html, /id="subtitleBox"[^>]*aria-live="polite"/);
+  assert.match(source, /line\.who === "them" && line\.lang === "en" && !line\.pt/);
+  assert.match(source, /if \(!text \|\| !target \|\| target\.who !== "them"/);
+  assert.match(source, /setSubtitle\(text, "streaming", target\.id\)/);
+  assert.match(source, /enqueueChunk\(blob, who, false, Date\.now\(\)\)/);
+  assert.match(source, /latencyMs: Math\.max\(0, firstWordAt - endedAt\)/);
+  assert.match(source, /captionOnly/);
+});
+
+test("F3: UI offers remote technical terms, wires research and exposes follow-up/recap shortcuts", () => {
+  const html = read("renderer", "meeting", "index.html");
+  const source = rendererSource();
+  assert.match(html, /Alt\+F gera follow-ups, Alt\+R abre o recap/);
+  assert.match(html, /id="termOffer"/);
+  assert.match(source, /if \(!line \|\| line\.who !== "them"\) return/);
+  assert.match(source, /api\.research\(linesForAI\(\), term, rid\)/);
+  assert.match(source, /\$\("chipFollowup"\)\.onclick = \(\) => runFollowups\(\)/);
+  assert.match(source, /\$\("chipInsights"\)\.onclick = \(\) => runRecap\(\)/);
+  assert.match(source, /e\.altKey && !typing && \(e\.key === "f" \|\| e\.key === "F"\)/);
+  assert.match(source, /e\.altKey && !typing && \(e\.key === "r" \|\| e\.key === "R"\)/);
 });

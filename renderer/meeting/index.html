@@ -58,16 +58,18 @@
     <label class="mrow"><span>Contexto de tela</span><input id="mScreen" type="checkbox"></label>
     <label class="mrow mcol"><span>Monitor / Janela</span><select id="mScreenSource"><option value="">Tela principal</option></select></label>
     <label class="mrow"><span>Área de transferência (Código)</span><input id="mClip" type="checkbox"></label>
-    <p class="mnote">Ctrl+Shift+Espaço oculta sem parar o áudio. Alt+S sugere fala com dados pesquisados, Alt+P consulta termo, Alt+C gera o guia de código.</p>
+    <p class="mnote">Ctrl+Shift+Espaço oculta sem parar o áudio. Alt+S sugere fala, Alt+F gera follow-ups, Alt+R abre o recap, Alt+P pesquisa e Alt+C gera o guia de código.</p>
   </div>
 
   <div id="card" class="card hidden">
     <div id="chips" class="chips">
       <button id="chipSay" class="chip" type="button" title="O que falar agora, com dados pesquisados em tempo real (Alt+S)"><svg><use href="#i-say"/></svg>Respostas</button>
+      <button id="chipFollowup" class="chip" type="button" title="Três perguntas curtas para aprofundar (Alt+F)"><svg><use href="#i-ask"/></svg>Follow-up</button>
       <button id="chipResearch" class="chip" type="button" title="Pesquisar um termo relacionado à reunião (Alt+P)"><svg><use href="#i-ask"/></svg>Pesquisar</button>
       <button id="chipCode" class="chip" type="button" title="Guia passo a passo para digitar no VS Code (Alt+C)"><svg><use href="#i-code"/></svg>Live Coding</button>
       <button id="chipConversation" class="chip" type="button" aria-pressed="false" title="Responder automaticamente às falas do seu microfone (Alt+V)"><svg><use href="#i-mic"/></svg><span id="conversationLabel">Conversa</span></button>
-      <button id="chipInsights" class="chip on" type="button" title="Resumo dos fatos e pontos em aberto"><svg><use href="#i-spark"/></svg>Resumo</button>
+      <button id="chipInsights" class="chip on" type="button" title="Recap de fatos, decisões e pendências (Alt+R)"><svg><use href="#i-spark"/></svg>Recap</button>
+      <button id="chipSubtitle" class="chip" type="button" aria-pressed="false" title="Mostrar legendas em português só das falas remotas"><svg><use href="#i-lines"/></svg>Legenda</button>
       <button id="chipNotes" class="chip" type="button" title="Notas rápidas com horário"><svg><use href="#i-note"/></svg>Notas</button>
       <button id="chipTranscript" class="chip" type="button" title="Transcrição ao vivo"><svg><use href="#i-lines"/></svg>Falas</button>
       <span class="grow"></span>
@@ -75,6 +77,14 @@
     </div>
     <p id="voiceHint" class="voice-hint hidden" aria-live="polite"></p>
     <p id="screenHint" class="voice-hint hidden">Contexto de tela ativo nesta sessão.</p>
+
+    <div id="subtitleBox" class="subtitle-box hidden" role="status" aria-live="polite" aria-atomic="true" data-state="waiting">
+      <span id="subtitleStatus" class="subtitle-status">PT · aguardando</span>
+      <span id="subtitleText" class="subtitle-text">A legenda aparecerá quando o outro falar em inglês.</span>
+    </div>
+    <button id="termOffer" class="chip q term-offer hidden" type="button" title="Pesquisar um termo técnico citado na fala remota">
+      O que é isso? <kbd id="termOfferText"></kbd>
+    </button>
 
     <div id="answer" class="answer hidden" aria-live="polite">
       <div id="ansAsk" class="ans-ask hidden"></div>

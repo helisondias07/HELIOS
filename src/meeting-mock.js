@@ -97,8 +97,8 @@ function mockChat(messages) {
   if (/três parágrafos curtos: Fato/.test(user)) {
     return "Fato: o grupo quer fechar o recorte da semana.\nAberto: dono e prazo do rascunho, se alguém citar.\nSugestão: pergunte quem escreve o próximo texto e até quando.";
   }
-  if (/Até 4 perguntas curtas/.test(user)) {
-    return "- Qual é o recorte que já está fechado?\n- O que ainda impede o envio?\n- Quem escreve o próximo rascunho, se já foi dito?\n- Quando vocês querem olhar de novo?";
+  if (/exatamente 3 perguntas curtas/.test(user)) {
+    return "- Qual é o recorte que já está fechado?\n- O que ainda impede o envio?\n- Quem escreve o próximo rascunho, se já foi dito?";
   }
   if (/Live Coding do HELIOS/.test(system)) {
     return [

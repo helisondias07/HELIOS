@@ -338,8 +338,8 @@ function sayEn(text, { myContext, meeting } = {}) {
 
 function followups(lines, { myContext, meeting, rollingSummary = "" } = {}) {
   return [
-    { role: "system", content: `${base(myContext, meeting)}\nSugira perguntas de acompanhamento que a pessoa pode fazer. Só o que faz sentido com a transcrição. Se não houver base, diga isso.` },
-    { role: "user", content: `${transcriptBlock(lines, { rollingSummary })}\n\nAté 4 perguntas curtas, uma por linha, começando com "- ". Sem inventar temas.` },
+    { role: "system", content: `${base(myContext, meeting)}\nSugira perguntas de acompanhamento que a pessoa pode fazer agora. Use apenas fatos e temas presentes na transcrição; não responda pelo usuário nem proponha assuntos novos. Se não houver base, diga isso.` },
+    { role: "user", content: `${transcriptBlock(lines, { rollingSummary })}\n\nDê exatamente 3 perguntas curtas e naturais, uma por linha, começando com "- ". Priorize decisões, detalhes ou próximos passos ainda não esclarecidos. Se não houver base suficiente, responda somente: "Ainda não há contexto suficiente para sugerir perguntas."` },
   ];
 }
 

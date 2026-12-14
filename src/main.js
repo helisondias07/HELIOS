@@ -12,6 +12,7 @@ loadEnvFileUnlessMock(process.env, () => require("dotenv").config({ path: path.j
 const { createVault } = require("./vault-store");
 const { importKeyFile } = require("./import-keys");
 const { createSettings } = require("./settings-store");
+const { createLiveCodingWindow } = require("./live-coding-window");
 const { meetingBrowserOptions, applyMeetingProtection, applyWindowProtection, applyProtectionToWindows, closeMeetingWindow, mainBrowserOptions, applyMainWindowTheme } = require("./meeting-window");
 const { createMeetingsStore } = require("../server/index");
 const { registerHistorySearchIpc } = require("./history-search-ipc");
@@ -47,6 +48,11 @@ const SESSION_HOTKEYS = {
   "Alt+S": "assist",
   "Alt+P": "research",
   "Alt+C": "code",
+  "Alt+V": "conversation",
+  "Alt+PageUp": "codePrevious",
+  "Alt+PageDown": "codeNext",
+  "CommandOrControl+Alt+H": "codeHide",
+  "CommandOrControl+Alt+M": "codeClickThrough",
   "CommandOrControl+Shift+S": "smart",
 };
 
@@ -70,6 +76,7 @@ function bootstrap() {
   let quitting = false;
   let failedHotkeys = [];
   let meetingHost = null;
+  let liveCoding = null;
 
   function quitApp() {
     quitting = true;
@@ -85,6 +92,7 @@ function bootstrap() {
 
   const closeMeetingNow = () => {
     setSessionHotkeys(false);
+    if (liveCoding) liveCoding.hide();
     if (meetingHost && typeof meetingHost.abortInflight === "function") meetingHost.abortInflight();
     return closeMeetingWindow(meetingWindow);
   };
@@ -188,6 +196,18 @@ function bootstrap() {
   }
 
   function onHotkey(name) {
+    if (name === "codePrevious" || name === "codeNext") {
+      if (liveCoding) liveCoding.navigate(name === "codeNext" ? "next" : "previous");
+      return;
+    }
+    if (name === "codeHide") {
+      if (liveCoding) liveCoding.hide();
+      return;
+    }
+    if (name === "codeClickThrough") {
+      if (liveCoding) liveCoding.toggleClickThrough();
+      return;
+    }
     if (name === "toggle") {
       if (meetingWindow && !meetingWindow.isDestroyed() && meetingWindow.isVisible()) {
         closeMeetingWindow(meetingWindow, { stop: false });
@@ -258,6 +278,12 @@ function bootstrap() {
     const dir = app.getPath("userData");
     const vault = await createVault({ dir, safeStorage });
     settings = createSettings(dir);
+    liveCoding = createLiveCodingWindow({
+      BrowserWindow,
+      rendererPath: path.join(__dirname, "..", "renderer", "livecoding", "index.html"),
+      preloadPath: path.join(__dirname, "preload-livecoding.cjs"),
+      getProtection: () => settings.get("contentProtection") !== false,
+    });
     const meetings = createMeetingsStore(dir);
     registerHistorySearchIpc(ipcMain, meetings);
     await importKeyFile(path.join(isolatedTestHome || app.getPath("home"), ".helios-keys.json"), vault);
@@ -296,6 +322,13 @@ function bootstrap() {
       const win = openMeeting({ focus: true });
       return { ok: Boolean(win) };
     });
+    ipcMain.handle("livecoding:open", (_event, guide) => liveCoding.open(guide, settings.get("liveCodingOpacity")));
+    ipcMain.on("livecoding:opacity", (_event, value) => {
+      const opacity = liveCoding.setOpacity(value);
+      settings.update({ liveCodingOpacity: opacity });
+    });
+    ipcMain.on("livecoding:hide", () => liveCoding.hide());
+    ipcMain.on("livecoding:clickthrough", () => liveCoding.toggleClickThrough());
     ipcMain.handle("shell:open", async (_event, url) => {
       const parsed = new URL(String(url || ""));
       if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Só abro links http ou https.");

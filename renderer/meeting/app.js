@@ -309,15 +309,19 @@ function researchTopic(customTopic = "") {
   return runAI("Consultar assunto", (rid) => api.research(linesForAI(), typed, rid), { asked: label });
 }
 
-function runLiveCode(customHint = "") {
+async function runLiveCode(customHint = "") {
   const hint = String(customHint || $("askInput").value || "").trim();
   if (hint && !customHint) $("askInput").value = "";
-  return runAI("Modo Código", (rid) => api.livecode(linesForAI(), {
+  const result = await runAI("Modo Código", (rid) => api.livecode(linesForAI(), {
     promptHint: hint,
     lang: effectiveReplyLang(),
     useScreen: true,
     useClipboard: state.settings.includeClipboard !== false,
   }, rid), { asked: hint ? `Código: ${hint}` : "Análise de código / tela + clipboard" });
+  if (result && result.ok && typeof api.showLiveCoding === "function") {
+    try { await api.showLiveCoding(result.text); } catch { toast("Não consegui abrir a janela do guia de código."); }
+  }
+  return result;
 }
 
 function ask(q) {

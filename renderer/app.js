@@ -676,7 +676,7 @@ async function renderSettings() {
       </div>
       <label class="field">Bloco máximo de áudio (3–15 s; cortes por pausa ocorrem antes)<input id="sChunk" type="number" min="3" max="15" value="${Number(s.chunkSeconds) || 5}"></label>
       <label class="check"><input type="checkbox" id="sTray" ${s.closeToTray ? "checked" : ""}><span>Fechar a janela manda para a bandeja</span></label>
-      <label class="check"><input type="checkbox" id="sHideFromScreenSharing" ${s.hideFromScreenSharing !== false ? "checked" : ""}><span>Ocultar do compartilhamento de tela</span></label>
+      <label class="check"><input type="checkbox" id="sContentProtection" ${s.contentProtection !== false ? "checked" : ""}><span><strong id="sProtectionLabel">Proteção ligada</strong><small id="sProtectionHelp">As janelas do HELIOS ficam ocultas no compartilhamento. Desative para mostrá-las.</small></span></label>
       <p class="muted">Atalhos sem roubar foco: Ctrl+Shift+Espaço oculta/mostra o painel sem parar a gravação · Alt+S sugere fala · Alt+P consulta conceito · Alt+C analisa código.</p>
       <div class="row">
         <button type="submit" class="primary">Salvar</button>
@@ -688,14 +688,22 @@ async function renderSettings() {
     </form>`;
   $("sProv").value = s.provider === "gemini" ? "gemini" : "groq";
   $("sLang").value = ["auto", "pt", "en"].includes(s.meetingLang) ? s.meetingLang : "auto";
-  $("sHideFromScreenSharing").onchange = async (event) => {
+  $("sProtectionLabel").textContent = s.contentProtection !== false ? "Proteção ligada" : "Proteção desligada";
+  $("sProtectionHelp").textContent = s.contentProtection !== false
+    ? "As janelas do HELIOS ficam ocultas no compartilhamento. Desative para mostrá-las."
+    : "As janelas do HELIOS aparecem no compartilhamento. Ative para ocultá-las.";
+  $("sContentProtection").onchange = async (event) => {
     const enabled = event.currentTarget.checked;
     try {
       state.settings = await helios.setSettings({ hideFromScreenSharing: enabled });
+      $("sProtectionLabel").textContent = enabled ? "Proteção ligada" : "Proteção desligada";
+      $("sProtectionHelp").textContent = enabled
+        ? "As janelas do HELIOS ficam ocultas no compartilhamento. Desative para mostrá-las."
+        : "As janelas do HELIOS aparecem no compartilhamento. Ative para ocultá-las.";
       $("sOut").textContent = "Preferência aplicada e salva.";
       $("sOut").className = "ok";
     } catch (err) {
-      event.currentTarget.checked = state.settings.hideFromScreenSharing !== false;
+      event.currentTarget.checked = state.settings.contentProtection !== false;
       $("sOut").textContent = err.message || String(err);
       $("sOut").className = "err";
     }
@@ -709,7 +717,7 @@ async function renderSettings() {
       screenSourceId: $("sScreenSource").value,
       chunkSeconds: Number($("sChunk").value),
       closeToTray: $("sTray").checked,
-      hideFromScreenSharing: $("sHideFromScreenSharing").checked,
+      hideFromScreenSharing: $("sContentProtection").checked,
     };
     if ($("sGroq").value.trim()) patch.groqKey = $("sGroq").value.trim();
     if ($("sGem").value.trim()) patch.geminiKey = $("sGem").value.trim();

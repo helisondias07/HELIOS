@@ -6,6 +6,7 @@ const { readJson, writeJson } = require("../server/util");
 
 const DEFAULTS = {
   closeToTray: true,
+  contentProtection: true,
   hideFromScreenSharing: true,
   provider: "groq",
   sttModel: "whisper-large-v3-turbo",
@@ -28,14 +29,20 @@ const DEFAULTS = {
   translateHistory: 3,
   translateContextChars: 1400,
   opacity: 1,
+  liveCodingOpacity: 0.6,
 };
 
-const NUMBER_KEYS = new Set(["chunkSeconds", "opacity", "translateHistory", "translateContextChars"]);
-const BOOL_KEYS = new Set(["closeToTray", "hideFromScreenSharing", "translate", "captureMic", "captureSystem", "captureScreen", "includeClipboard"]);
+const NUMBER_KEYS = new Set(["chunkSeconds", "opacity", "liveCodingOpacity", "translateHistory", "translateContextChars"]);
+const BOOL_KEYS = new Set(["closeToTray", "contentProtection", "hideFromScreenSharing", "translate", "captureMic", "captureSystem", "captureScreen", "includeClipboard"]);
 
 function createSettings(dir) {
   const file = path.join(dir, "settings.json");
-  let data = { ...DEFAULTS, ...readJson(file, {}) };
+  const saved = readJson(file, {});
+  let data = { ...DEFAULTS, ...saved };
+  if (typeof saved.contentProtection !== "boolean" && typeof saved.hideFromScreenSharing === "boolean") {
+    data.contentProtection = saved.hideFromScreenSharing;
+  }
+  data.hideFromScreenSharing = data.contentProtection;
   fs.mkdirSync(dir, { recursive: true });
 
   function save() {
@@ -54,8 +61,14 @@ function createSettings(dir) {
       else if (BOOL_KEYS.has(key)) data[key] = Boolean(value);
       else data[key] = value;
     }
+    if (Object.prototype.hasOwnProperty.call(patch, "contentProtection")) {
+      data.hideFromScreenSharing = data.contentProtection;
+    } else if (Object.prototype.hasOwnProperty.call(patch, "hideFromScreenSharing")) {
+      data.contentProtection = data.hideFromScreenSharing;
+    }
     data.chunkSeconds = Math.min(15, Math.max(3, Number(data.chunkSeconds) || 5));
     data.opacity = Math.min(1, Math.max(0.3, Number(data.opacity) || 1));
+    data.liveCodingOpacity = Math.min(1, Math.max(0.3, Number(data.liveCodingOpacity) || 0.6));
     if (!["groq", "gemini"].includes(data.provider)) data.provider = "groq";
     if (!["auto", "en", "pt"].includes(data.meetingLang)) data.meetingLang = "auto";
     if (!["meeting", "livecoding"].includes(data.meetingMode)) data.meetingMode = "meeting";

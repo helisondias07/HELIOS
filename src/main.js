@@ -114,7 +114,7 @@ function bootstrap() {
         backgroundThrottling: false,
       },
     });
-    applyMeetingProtection(meetingWindow, settings.get("hideFromScreenSharing") !== false);
+    applyMeetingProtection(meetingWindow, settings.get("contentProtection") !== false);
     meetingWindow.setOpacity(Number(settings.get("opacity")) || 1);
     meetingWindow.loadFile(path.join(__dirname, "..", "renderer", "meeting", "index.html"));
     const offscreen = process.env.HELIOS_TEST_OFFSCREEN === "1";
@@ -281,11 +281,14 @@ function bootstrap() {
       meetings,
       quit: quitApp,
       mock: process.env.HELIOS_MOCK === "1",
-      applyScreenProtection: (enabled) => applyProtectionToWindows(BrowserWindow.getAllWindows(), enabled),
+      applyScreenProtection: (enabled) => {
+        applyProtectionToWindows(BrowserWindow.getAllWindows(), enabled);
+        if (meetingWindow && !meetingWindow.isDestroyed()) meetingWindow.webContents.send("settings:contentProtection", Boolean(enabled));
+      },
     });
 
     app.on("browser-window-created", (_event, win) => {
-      applyWindowProtection(win, settings.get("hideFromScreenSharing") !== false);
+      applyWindowProtection(win, settings.get("contentProtection") !== false);
     });
 
     ipcMain.handle("meeting:open", async (_event, sessionId) => {

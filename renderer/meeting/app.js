@@ -35,10 +35,29 @@ function syncSegs() {
   document.querySelectorAll("#modeSeg .seg-b").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
   document.querySelectorAll("#langSeg .seg-b").forEach((b) => b.classList.toggle("active", b.dataset.lang === lang));
   document.documentElement.classList.toggle("mode-en", lang === "en");
-  $("protBadge").classList.toggle("hidden", state.settings.protected === false);
+  syncProtectionUi();
   $("askInput").placeholder = mode === "livecoding"
     ? "Instrução para Código (Alt+C), termo (Alt+P) ou pergunta…"
     : "Pergunte ou pesquise um termo da reunião (Alt+P)…";
+}
+
+function syncProtectionUi() {
+  const enabled = state.settings.contentProtection !== false;
+  const badge = $("protBadge");
+  $("protectionLabel").textContent = enabled ? "Oculto" : "Visível";
+  badge.setAttribute("aria-pressed", String(enabled));
+  badge.setAttribute("aria-label", enabled ? "Proteção ligada, desligar proteção" : "Proteção desligada, ligar proteção");
+  badge.title = enabled
+    ? "Proteção ligada · clique para mostrar o HELIOS no compartilhamento"
+    : "Proteção desligada · clique para ocultar o HELIOS no compartilhamento";
+}
+
+function syncConversationUi() {
+  const enabled = state.conversationMode;
+  $("chipConversation").classList.toggle("on", enabled);
+  $("chipConversation").setAttribute("aria-pressed", String(enabled));
+  $("conversationLabel").textContent = enabled ? "Ouvindo" : "Conversa";
+  $("conversationBadge").classList.toggle("hidden", !enabled);
 }
 
 function setPhase(text, { live = false, err = false } = {}) {
@@ -884,6 +903,16 @@ function bind() {
   $("btnEnd").onclick = endMeeting;
   $("btnLogo").onclick = () => openCard(!state.cardOpen);
   $("btnHide").onclick = () => { stopSession(); api.hide(); };
+  $("protBadge").onclick = async () => {
+    const enabled = state.settings.contentProtection === false;
+    try {
+      state.settings = await api.setSettings({ hideFromScreenSharing: enabled });
+      syncProtectionUi();
+    } catch (err) {
+      syncProtectionUi();
+      toast(err.message || "Não consegui alterar a proteção.");
+    }
+  };
   $("btnMenu").onclick = (e) => { e.stopPropagation(); fillMenu(); $("menu").classList.toggle("hidden"); };
   document.addEventListener("click", (e) => { if (!$("menu").contains(e.target)) $("menu").classList.add("hidden"); });
 
@@ -1021,6 +1050,11 @@ function bind() {
   });
 
   if (api.onSession) api.onSession((session) => hydrateSession(session));
+  if (api.onContentProtection) api.onContentProtection((enabled) => {
+    state.settings.contentProtection = enabled;
+    state.settings.hideFromScreenSharing = enabled;
+    syncProtectionUi();
+  });
 
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return;

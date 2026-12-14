@@ -116,11 +116,12 @@ test("janela principal é só reunião: preparação, histórico e ajustes", () 
   assert.match(app, /consented: true/);
   assert.match(app, /captureScreen: false/);
   assert.match(app, /Personalizar antes/);
-  assert.match(app, /Ocultar do compartilhamento de tela/);
-  assert.match(app, /hideFromScreenSharing: \$\("sHideFromScreenSharing"\)\.checked/);
-  assert.match(app, /sHideFromScreenSharing"\)\.onchange = async/);
-  assert.match(main, /applyMeetingProtection\(meetingWindow, settings\.get\("hideFromScreenSharing"\) !== false\)/);
+  assert.match(app, /id="sContentProtection"/);
+  assert.match(app, /hideFromScreenSharing: \$\("sContentProtection"\)\.checked/);
+  assert.match(app, /sContentProtection"\)\.onchange = async/);
+  assert.match(main, /applyMeetingProtection\(meetingWindow, settings\.get\("contentProtection"\) !== false\)/);
   assert.match(main, /browser-window-created/);
+  assert.match(main, /settings\.get\("contentProtection"\) !== false/);
   assert.match(main, /process\.env\.HELIOS_MOCK === "1" && process\.env\.HELIOS_TEST_HOME/);
   assert.match(main, /app\.setPath\("documents", path\.join\(isolatedTestHome, "Documents"\)\)/);
   assert.match(main, /importKeyFile\(path\.join\(isolatedTestHome \|\| app\.getPath\("home"\), "\.helios-keys\.json"\), vault\)/);
@@ -165,13 +166,16 @@ test("tela só captura quando a sessão ligou o contexto", () => {
 test("configurações recusam valores inválidos e não gravem chaves no JSON", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "helios-set-"));
   const settings = createSettings(root);
-  settings.update({ opacity: 9, provider: "outro", meetingLang: "fr", chunkSeconds: 1, myContext: "x".repeat(5000), captureScreen: true });
+  settings.update({ opacity: 9, liveCodingOpacity: 4, provider: "outro", meetingLang: "fr", chunkSeconds: 1, myContext: "x".repeat(5000), captureScreen: true });
   assert.equal(settings.get("opacity"), 1);
+  assert.equal(settings.get("liveCodingOpacity"), 1);
   assert.equal(settings.get("provider"), "groq");
   assert.equal(settings.get("meetingLang"), "auto");
   assert.equal(settings.get("chunkSeconds"), 3);
   assert.equal(settings.get("captureScreen"), true);
   assert.equal(settings.get("myContext").length, 4000);
+  settings.update({ liveCodingOpacity: 0.2 });
+  assert.equal(settings.get("liveCodingOpacity"), 0.3);
   const disk = JSON.parse(fs.readFileSync(settings.file, "utf8"));
   assert.equal(disk.groq, undefined);
   assert.equal(disk.gemini, undefined);
@@ -191,6 +195,24 @@ test("ocultar do compartilhamento vem ligado por padrão e persiste ligado/desli
   const second = createSettings(root);
   second.update({ hideFromScreenSharing: true });
   assert.equal(createSettings(root).get("hideFromScreenSharing"), true);
+});
+
+test("contentProtection é o setting canônico e migra o valor salvo anteriormente", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "helios-content-protection-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fresh = createSettings(root);
+  assert.equal(fresh.get("contentProtection"), true);
+  assert.equal(fresh.get("hideFromScreenSharing"), true);
+
+  fs.writeFileSync(fresh.file, JSON.stringify({ hideFromScreenSharing: false }));
+  const migrated = createSettings(root);
+  assert.equal(migrated.get("contentProtection"), false);
+  assert.equal(migrated.get("hideFromScreenSharing"), false);
+
+  migrated.update({ contentProtection: true });
+  assert.equal(createSettings(root).get("hideFromScreenSharing"), true);
+  migrated.update({ hideFromScreenSharing: false });
+  assert.equal(createSettings(root).get("contentProtection"), false);
 });
 
 test("transcrição descarta alucinação típica de silêncio", () => {

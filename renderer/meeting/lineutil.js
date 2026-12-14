@@ -102,10 +102,10 @@
     return elapsedMs >= Math.min(1300, maxMs * 0.4) && vMs >= 200 && sMs >= SILENCE_MS;
   }
 
-  function shouldCutVoice({ elapsedMs = 0, voicedMs, voiced = 0, silentMs, silentTicks = 0 } = {}) {
+  function shouldCutVoice({ elapsedMs = 0, voicedMs, voiced = 0, silentMs, silentTicks = 0, silenceMs = SILENCE_MS } = {}) {
     const vMs = voicedMs != null ? voicedMs : voiced * 100;
     const sMs = silentMs != null ? silentMs : silentTicks * 100;
-    return elapsedMs >= 700 && vMs >= 200 && sMs >= SILENCE_MS;
+    return elapsedMs >= 700 && vMs >= 200 && sMs >= silenceMs;
   }
 
   function shouldStartOverlap({ elapsedMs = 0, maxMs = 5000, overlapMs = OVERLAP_MS } = {}) {

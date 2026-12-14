@@ -10,6 +10,7 @@ const state = {
   voiceBusy: false, voiceQueued: "", armVoiceAsk: false, hearingMic: false, screenIv: null, screenBusy: false, sttBusy: 0,
   ended: false, notesDirtyTimer: null,
   diag: [], aiBusy: false, autoTimer: null, autoAskedId: 0, autoPending: false,
+  conversationMode: false,
 };
 // Diagnóstico do pipeline de áudio (anel curto, só em memória): bloco gravado → STT → linha / descarte.
 function diag(ev, data = {}) {
@@ -236,7 +237,7 @@ function setAnswer(text, { title = "", more = null, asked = "" } = {}) {
   $("btnMore").classList.toggle("hidden", !more);
 }
 
-async function runAI(title, fn, { more = null, asked = "" } = {}) {
+async function runAI(title, fn, { more = null, asked = "", isCurrent = () => true } = {}) {
   showInsights();
   $("btnMore").classList.add("hidden");
   showAsked(asked);
@@ -245,7 +246,7 @@ async function runAI(title, fn, { more = null, asked = "" } = {}) {
   const t0 = Date.now();
   let firstAt = 0;
   deltaHandlers.set(rid, (t) => {
-    if (rid !== state.rid) return;
+    if (rid !== state.rid || !isCurrent()) return;
     if (!firstAt) firstAt = Date.now();
     paintAnswer(t, true);
   });
@@ -256,7 +257,7 @@ async function runAI(title, fn, { more = null, asked = "" } = {}) {
     if (rid === state.rid) state.aiBusy = false;
     deltaHandlers.delete(rid);
   }
-  if (rid !== state.rid) return r;
+  if (rid !== state.rid || !isCurrent()) return r;
   diag("ai", { title, ms: Date.now() - t0, firstMs: firstAt ? firstAt - t0 : null, ok: r && r.ok, provider: r && r.provider });
   if (state.autoPending) {
     state.autoPending = false;
@@ -276,6 +277,30 @@ async function runAI(title, fn, { more = null, asked = "" } = {}) {
 }
 
 const linesForAI = () => state.lines.map(({ who, text }) => ({ who, text }));
+
+const conversationQueue = HeliosConversation.createConversationQueue({
+  respond: (text, { isCurrent }) => runAI("Conversa", (rid) => api.ask(linesForAI(), text, false, rid), {
+    asked: "Pergunta por voz",
+    isCurrent,
+  }),
+  onState: ({ enabled }) => {
+    state.conversationMode = enabled;
+    syncConversationUi();
+  },
+});
+
+function setConversationMode(enabled) {
+  if (enabled && (!state.recording || !state.hearingMic)) {
+    toast("Inicie a escuta com microfone para ativar o modo conversa.", 3500);
+    return false;
+  }
+  const changed = conversationQueue.setEnabled(enabled);
+  if (!enabled && $("ansAsk").textContent === "Pergunta por voz") {
+    $("ansAsk").classList.add("hidden");
+    paintAnswer("", false);
+  }
+  return changed;
+}
 
 function isInterviewSession() {
   const id = state.session && state.session.playbook;
@@ -597,7 +622,7 @@ function makeRecorder(stream, ctx, analyserSrc, who) {
     }
 
     const cut = who === "me"
-      ? LineUtil.shouldCutVoice({ elapsedMs, voicedMs: slot.voicedMs, silentMs: slot.silentMs })
+      ? LineUtil.shouldCutVoice({ elapsedMs, voicedMs: slot.voicedMs, silentMs: slot.silentMs, silenceMs: state.conversationMode ? 700 : undefined })
       : LineUtil.shouldCut({ elapsedMs, maxMs, voicedMs: slot.voicedMs, silentMs: slot.silentMs });
     if (cut && slot.mr.state === "recording") {
       rec.active = spawnSlot();
@@ -695,6 +720,7 @@ async function handleChunk(blob, who = "them", retried = false, forcedId = 0) {
   persistLinesNow();
   queueTranslate(line);
   diag("line", { who, id, lang: line.lang, text: stitched.slice(0, 120) });
+  if (who === "me" && state.conversationMode) conversationQueue.enqueue(line.text);
   // Entrevista: pergunta nova do(a) entrevistador(a) → sugestão automática (fora da entrevista, só transcreve).
   maybeAutoSuggest(line);
   // Pergunta por voz só quando o microfone foi armado manualmente (#btnVoiceAsk).
@@ -808,6 +834,7 @@ async function start() {
 }
 
 function stopCapture(discard = true) {
+  setConversationMode(false);
   state.gen += 1;
   state.discard = discard;
   state.recs.forEach((r) => r.stop());
@@ -967,6 +994,7 @@ function bind() {
   $("chipSay").onclick = () => assist();
   $("chipResearch").onclick = () => researchTopic();
   $("chipCode").onclick = () => { openCard(true); showCode(); };
+  $("chipConversation").onclick = () => setConversationMode(!state.conversationMode);
   $("btnGenGuide").onclick = () => runLiveCode();
   $("chipInsights").onclick = () => runAI("Resumo", (rid) => api.summary(linesForAI(), rid));
   $("chipNotes").onclick = () => { openCard(true); showNotes(!state.notesOpen); };
@@ -1030,6 +1058,7 @@ function bind() {
     if (n === "assist") assist();
     else if (n === "research") researchTopic();
     else if (n === "code") runLiveCode();
+    else if (n === "conversation") setConversationMode(!state.conversationMode);
     else if (n === "smart") {
       if (currentMode() === "livecoding") runLiveCode();
       else assist();

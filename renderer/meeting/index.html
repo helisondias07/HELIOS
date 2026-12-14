@@ -32,6 +32,7 @@
     <span class="grip" aria-hidden="true"><svg><use href="#i-grip"/></svg></span>
     <button id="btnLogo" class="logo" type="button" aria-label="Mostrar ou esconder o painel"><span class="mark hx-mark" aria-hidden="true"></span></button>
     <span id="phase" class="phase">Pronto</span>
+    <span id="conversationBadge" class="conversation-badge hidden" role="status" aria-live="polite">● Ouvindo</span>
     <div id="modeSeg" class="seg" role="group" aria-label="Modo da sessão">
       <button type="button" class="seg-b active" data-mode="meeting" title="Modo Reunião">Reunião</button>
       <button type="button" class="seg-b" data-mode="livecoding" title="Modo Código / Pair Programming (Alt+C)">Código</button>
@@ -65,6 +66,7 @@
       <button id="chipSay" class="chip" type="button" title="O que falar agora, com dados pesquisados em tempo real (Alt+S)"><svg><use href="#i-say"/></svg>Respostas</button>
       <button id="chipResearch" class="chip" type="button" title="Pesquisar um termo relacionado à reunião (Alt+P)"><svg><use href="#i-ask"/></svg>Pesquisar</button>
       <button id="chipCode" class="chip" type="button" title="Guia passo a passo para digitar no VS Code (Alt+C)"><svg><use href="#i-code"/></svg>Live Coding</button>
+      <button id="chipConversation" class="chip" type="button" aria-pressed="false" title="Responder automaticamente às falas do seu microfone (Alt+V)"><svg><use href="#i-mic"/></svg><span id="conversationLabel">Conversa</span></button>
       <button id="chipInsights" class="chip on" type="button" title="Resumo dos fatos e pontos em aberto"><svg><use href="#i-spark"/></svg>Resumo</button>
       <button id="chipNotes" class="chip" type="button" title="Notas rápidas com horário"><svg><use href="#i-note"/></svg>Notas</button>
       <button id="chipTranscript" class="chip" type="button" title="Transcrição ao vivo"><svg><use href="#i-lines"/></svg>Falas</button>
@@ -115,6 +117,7 @@
   </div>
 </div>
 <script src="lineutil.js"></script>
+<script src="conversation.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

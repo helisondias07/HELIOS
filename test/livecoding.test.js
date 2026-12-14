@@ -41,6 +41,7 @@ test("janela separada abre protegida, fica no topo e apresenta guia textual", as
     preloadPath: "src/preload-livecoding.cjs",
     getProtection: () => true,
   });
+  assert.equal(liveCodingBrowserOptions("src/preload-livecoding.cjs").webPreferences.preload, "src/preload-livecoding.cjs");
   const result = controller.open("Guia de teste", 0.6);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(result.opacity, 0.6);

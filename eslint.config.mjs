@@ -22,6 +22,8 @@ export default [
         helios: "readonly",
         api: "readonly",
         LineUtil: "readonly",
+        HeliosLiveGuide: "readonly",
+        HeliosConversation: "readonly",
         module: "readonly",
       },
     },

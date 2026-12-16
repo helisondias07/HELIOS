@@ -1,7 +1,7 @@
 {
   "name": "helios",
   "productName": "HELIOS",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "HELIOS — assistente de reuniões para desktop",
   "author": "Helison",
   "private": true,
@@ -31,6 +31,9 @@
       "package.json"
     ],
     "asar": true,
+    "asarUnpack": [
+      "src/local-transcriber.py"
+    ],
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,

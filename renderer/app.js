@@ -189,6 +189,9 @@ function renderList() {
     return;
   }
   for (const row of state.meetings) {
+    const wrap = document.createElement("div");
+    wrap.className = "item-row" + (state.current && state.current.id === row.id ? " on" : "");
+
     const b = document.createElement("button");
     b.type = "button";
     b.className = "item" + (state.current && state.current.id === row.id ? " on" : "");
@@ -200,7 +203,26 @@ function renderList() {
       renderDetail(state.current);
       renderList();
     };
-    box.appendChild(b);
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "item-del";
+    del.title = "Excluir reunião";
+    del.setAttribute("aria-label", `Excluir reunião ${row.title}`);
+    del.textContent = "✕";
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      await helios.deleteMeeting(row.id);
+      if (state.current && state.current.id === row.id) {
+        state.current = null;
+        state.view = "home";
+      }
+      await refresh();
+    };
+
+    wrap.appendChild(b);
+    wrap.appendChild(del);
+    box.appendChild(wrap);
   }
 }
 
@@ -676,8 +698,9 @@ async function renderSettings() {
       </div>
       <label class="field">Bloco máximo de áudio (3–15 s; cortes por pausa ocorrem antes)<input id="sChunk" type="number" min="3" max="15" value="${Number(s.chunkSeconds) || 5}"></label>
       <label class="check"><input type="checkbox" id="sTray" ${s.closeToTray ? "checked" : ""}><span>Fechar a janela manda para a bandeja</span></label>
+      <label class="check"><input type="checkbox" id="sLocalAsr" ${s.localAsrFallback !== false ? "checked" : ""}><span>ASR local offline (faster-whisper como reserva automática se a nuvem falhar ou bater limite)</span></label>
       <label class="check"><input type="checkbox" id="sContentProtection" ${s.contentProtection !== false ? "checked" : ""}><span><strong id="sProtectionLabel">Proteção ligada</strong><small id="sProtectionHelp">As janelas do HELIOS ficam ocultas no compartilhamento. Desative para mostrá-las.</small></span></label>
-      <p class="muted">Atalhos sem roubar foco: Ctrl+Shift+Espaço oculta/mostra o painel sem parar a gravação · Alt+S sugere fala · Alt+P consulta conceito · Alt+C analisa código.</p>
+      <p class="muted">Ctrl+Shift+Y aciona Respostas durante a reunião, mesmo em outro aplicativo.</p>
       <div class="row">
         <button type="submit" class="primary">Salvar</button>
         <button type="button" class="secondary" id="sTest">Testar chaves</button>
@@ -717,6 +740,7 @@ async function renderSettings() {
       screenSourceId: $("sScreenSource").value,
       chunkSeconds: Number($("sChunk").value),
       closeToTray: $("sTray").checked,
+      localAsrFallback: $("sLocalAsr").checked,
       hideFromScreenSharing: $("sContentProtection").checked,
     };
     if ($("sGroq").value.trim()) patch.groqKey = $("sGroq").value.trim();

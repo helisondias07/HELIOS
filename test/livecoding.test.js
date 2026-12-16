@@ -85,8 +85,5 @@ test("janela de live coding só renderiza texto e não injeta entradas", () => {
   const main = read("src", "main.js");
   assert.match(page, /textContent/);
   assert.doesNotMatch(page + preload + main, /robotjs|nut-js|SendInput|keybd_event|clipboard\.write|child_process|exec\(/i);
-  assert.match(main, /"Alt\+PageUp": "codePrevious"/);
-  assert.match(main, /"Alt\+PageDown": "codeNext"/);
-  assert.match(main, /"CommandOrControl\+Alt\+H": "codeHide"/);
-  assert.match(main, /"CommandOrControl\+Alt\+M": "codeClickThrough"/);
+  assert.doesNotMatch(main + page, /codePrevious|codeNext|event\.altKey/);
 });

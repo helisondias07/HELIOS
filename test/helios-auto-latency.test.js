@@ -171,3 +171,12 @@ test("multi-turn: a split question queues once behind busy AI and never answers 
   h.deferredAI[1].resolve({ ok: true, text: "A concise answer." });
   await h.runs[1];
 });
+
+test("settles finished requests quickly and waits for fragments", () => {
+  for (const [text, delay] of [["Tell me about yourself.",450],["How do you handle rate limits",450],["Me conta sobre sua experiência.",450],["Walk me through the",1300]]) {
+    const line = { id: 1, who: "them", text };
+    const h = harness(line);
+    h.call(line);
+    assert.equal(h.activeTimers()[0].delay, delay);
+  }
+});

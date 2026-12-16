@@ -10,25 +10,42 @@
 <body>
   <main id="surface" aria-live="polite">
     <header class="topbar">
-      <div><strong>HELIOS · Código</strong><span id="clickthrough" class="status">Clique ativo</span></div>
-      <button id="btnHide" type="button" title="Esconder janela (Ctrl+Alt+H)">Esconder</button>
+      <div class="brand-col">
+        <div class="title-row">
+          <strong>Live Coding</strong>
+          <span id="streamBadge" class="stream-badge hidden">● ao vivo</span>
+        </div>
+        <span id="clickthrough" class="status">Clique ativo</span>
+      </div>
+      <div class="top-actions">
+        <button id="btnRefresh" class="ghost" type="button" title="Reanalisar tela e erro agora">Atualizar</button>
+        <button id="btnHide" class="ghost" type="button" title="Esconder janela">✕</button>
+      </div>
     </header>
+    <div class="progress-track" aria-hidden="true"><div id="stepFill" class="progress-fill"></div></div>
     <section class="content">
-      <div class="step-row"><span id="stepCount" class="step-count">Sem guia</span><div class="nav">
-        <button id="btnPrevious" type="button" aria-label="Passo anterior">Anterior</button>
-        <button id="btnNext" type="button" aria-label="Próximo passo">Próximo</button>
-      </div></div>
-      <h1 id="stepTitle">Gere um guia com Alt+C</h1>
-      <p id="stepBody" class="step-body">O texto aparece aqui. Você digita manualmente no editor.</p>
+      <div class="step-row">
+        <span id="stepCount" class="step-count">Sem guia</span>
+        <div class="nav">
+          <button id="btnPrevious" type="button" aria-label="Passo anterior">‹ Anterior</button>
+          <button id="btnNext" class="primary" type="button" aria-label="Próximo passo">Próximo ›</button>
+        </div>
+      </div>
+      <h1 id="stepTitle">Gere um guia no painel</h1>
+      <p id="stepBody" class="step-body">O guia aparece aqui com baixa opacidade para você digitar à mão no editor.</p>
       <pre id="stepCode" class="code hidden"></pre>
-      <section id="sayBox" class="say hidden"><h2>O que falar</h2><p id="sayText"></p></section>
+      <section id="sayBox" class="say hidden"><h2>Fale enquanto digita</h2><p id="sayText"></p></section>
     </section>
     <footer>
-      <label for="opacity">Opacidade do fundo <span id="opacityValue">0,6</span></label>
+      <form id="codeAskForm" class="code-ask">
+        <input id="codeAskInput" autocomplete="off" placeholder="Tire uma dúvida ou peça ajuste no código (Enter)…">
+        <button type="submit" class="primary">Enviar</button>
+      </form>
+      <label for="opacity"><span>Opacidade</span><span id="opacityValue">60%</span></label>
       <input id="opacity" type="range" min="0.3" max="1" step="0.05" value="0.6">
-      <p>Alt+PageUp / Alt+PageDown: navegar · Ctrl+Alt+M: atravessar cliques</p>
+      <p>Use os botões para navegar pelos passos.</p>
     </footer>
-    <div id="empty" class="empty hidden">O guia não trouxe passos reconhecíveis. Gere novamente com Alt+C.</div>
+    <div id="empty" class="empty hidden">Nenhum passo detectado ainda. Use Gerar Guia no painel.</div>
   </main>
   <script src="guide.js"></script>
   <script src="app.js"></script>

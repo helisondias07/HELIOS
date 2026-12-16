@@ -7,10 +7,15 @@ const PERSONAL_MAX = 8000;
 function setPersonal(text) { personal = String(text || "").trim().slice(0, PERSONAL_MAX); }
 function getPersonal() { return personal; }
 
-function base(myContext, meeting) {
+function base(myContext, meeting, { lang = "auto" } = {}) {
+  const langRule = lang === "en" || lang === "both"
+    ? "CRITICAL LANGUAGE RULE: The user explicitly selected ENGLISH (EN) mode. Write the spoken answer 100% in natural, fluent English. Never write Portuguese in the EN: line."
+    : lang === "pt"
+      ? "IDIOMA OBRIGATÓRIO: PORTUGUÊS DO BRASIL (PT). Responda 100% em português do Brasil."
+      : "Responda SEMPRE em português do Brasil, salvo quando pedirem ou a sessão estiver em inglês — nesse caso traga EN: e PT:.";
   return [
     "Você é o HELIOS, copiloto de reuniões e entrevistas técnicas em tempo real.",
-    "Responda SEMPRE em português do Brasil, salvo quando pedirem ou a sessão estiver em inglês — nesse caso traga EN: e PT:.",
+    langRule,
     "Baseie-se só no contexto desta sessão (objetivo, pauta, notas humanas, resumo anterior, transcrição e tela/código quando enviados). Não invente fatos, números, prazos, responsáveis, empresas ou decisões.",
     "Separe claramente o que é fato citado do que é Sugestão de fala.",
     myContext ? `Instruções do usuário: ${myContext}` : "",
@@ -73,7 +78,7 @@ function parseBatch(text, items) {
 }
 
 const OUTRO_RULE = "Foque no que o(s) OUTRO(s) acabou de dizer ou perguntar. Se a última fala for sua, ajude a conduzir o próximo ponto.";
-const SCREEN_NOTE = "Um print da janela/tela da reunião está anexado, só porque o usuário ligou o contexto de tela. Use o que for visível e relevante à conversa. Não descreva o computador inteiro. Não trate a tela como prova, teste ou gabarito.";
+const SCREEN_NOTE = "Um print ATUAL da janela/tela da reunião está anexado, só porque o usuário ligou o contexto de tela. PRIORIDADE: se houver uma pergunta ou instrução visível na tela agora (mesmo que ainda não esteja na transcrição de áudio), responda DIRETAMENTE à pergunta visível na tela. Use o que for visível e relevante à conversa. Não descreva o computador inteiro. Não trate a tela como prova, teste ou gabarito.";
 
 const INTERVIEW_RULE = "Quem pergunta é o(a) entrevistador(a). Se a chamada estiver no viva-voz, a pergunta dele(a) pode aparecer rotulada como \"Você\" ou \"Voz misturada\": foque na ÚLTIMA PERGUNTA feita à pessoa entrevistada, seja qual for o rótulo.";
 
@@ -250,7 +255,7 @@ function suggest(lines, { myContext, lang, meeting, rollingSummary = "", more = 
   return [
     {
       role: "system",
-      content: `${base(myContext, meeting)}\nVocê entrega uma Sugestão imediata do que a pessoa pode falar AGORA na reunião. Priorize uma ação concreta ligada à pergunta e à métrica ou problema citado; não desvie para código ou desativação de ferramentas se isso não foi pedido. Use busca só quando um dado externo for necessário. Não invente números, prazos, fontes ou empresas. Mantenha a fala em até 2 frases curtas; inclua no máximo uma pergunta de gancho.`,
+      content: `${base(myContext, meeting, { lang })}\nVocê entrega uma Sugestão imediata do que a pessoa pode falar AGORA na reunião. Priorize uma ação concreta ligada à pergunta mais recente (ou à pergunta visível na tela) e à métrica ou problema citado; não desvie para código ou desativação de ferramentas se isso não foi pedido. Use busca só quando um dado externo for necessário. Não invente números, prazos, fontes ou empresas. Mantenha a fala em até 2 frases curtas; inclua no máximo uma pergunta de gancho.${english ? "\nOBRIGATÓRIO: A linha EN: DEVE estar 100% em inglês natural pronto para falar em voz alta. Nunca responda em português na linha EN:." : ""}`,
     },
     {
       role: "user",
@@ -291,23 +296,33 @@ function researchTopic(lines, topic, { myContext, meeting, rollingSummary = "" }
   ];
 }
 
-function liveCoding(lines, { myContext, meeting, rollingSummary = "", clipboardCode = "", promptHint = "", lang = "auto", withScreen = false } = {}) {
+function normalizeHistory(history, maxTurns = 8) {
+  if (!Array.isArray(history)) return [];
+  return history
+    .filter((m) => m && (m.role === "user" || m.role === "assistant") && String(m.content || "").trim())
+    .slice(-maxTurns)
+    .map((m) => ({ role: m.role, content: redact(String(m.content).trim()).slice(0, 2200) }));
+}
+
+function liveCoding(lines, { myContext, meeting, rollingSummary = "", clipboardCode = "", promptHint = "", lang = "auto", withScreen = false, history = [] } = {}) {
   const english = lang === "en";
   const clip = redact(String(clipboardCode || "").trim()).slice(0, 6000);
   const hint = redact(String(promptHint || "").trim()).slice(0, 800);
+  const prevTurns = normalizeHistory(history, 6);
   return [
     {
       role: "system",
       content: [
         "Você é o modo Live Coding do HELIOS: gera um guia extremamente mastigado para o usuário bater o olho e digitar manualmente no VS Code enquanto compartilha a tela numa call.",
         "A resposta aparece numa telinha discreta e invisível no compartilhamento de tela — seja curto, denso e escaneável; o usuário digita acompanhando o guia em tempo real.",
+        "Se houver mensagens anteriores na conversa, continue a partir do código já mostrado, ajustando ou explicando exatamente o que o usuário pediu sem recomeçar do zero.",
         "Entregue SEMPRE exatamente estas 3 seções numeradas, nesta ordem:",
         "### 1. Preparar no VS Code",
         "- Pasta: <caminho exato onde entrar>",
         "- Arquivo: <nome exato do arquivo a criar ou editar, ex.: src/services/api.ts>",
         "- Terminal: <comando para instalar dependência, se precisar; senão 'nenhuma'>",
         "### 2. Passo a passo do que digitar",
-        "Divida a solução em micro-passos numerados na ordem exata de digitação (Passo 2.1: Imports e URL base, Passo 2.2: Função principal, Passo 2.3: Onde chamar no componente…). Cada passo tem 1 bloco de código curto com crases triplas, limpo e idiomático, SEM comentários artificiais de IA. Se houver erro ou stacktrace visível na tela, inclua um passo final apontando a linha exata e a correção. Feche a seção com uma linha 'Tempo: O(...) · Espaço: O(...) — <justificativa curta>'.",
+        "Divida a solução em micro-passos numerados na ordem exata de digitação (Passo 2.1: Imports e URL base, Passo 2.2: Função principal, Passo 2.3: Onde chamar no componente…). Cada passo tem 1 bloco de código curto com crases triplas, o mais simples, moderno e enxuto possível (ex.: Vite em vez de Create React App, sem boilerplate e SEM comentários artificiais de IA). Se houver erro ou stacktrace visível na tela, inclua um passo final apontando a linha exata e a correção. Feche a seção com uma linha 'Tempo: O(...) · Espaço: O(...) — <justificativa curta>'.",
         "### 3. O que falar enquanto digita",
         "- No Passo 2.1: \"<1 frase curta e natural para explicar ao cliente/entrevistador o que está fazendo>\"",
         "- repita uma frase para cada passo da seção 2",
@@ -317,6 +332,7 @@ function liveCoding(lines, { myContext, meeting, rollingSummary = "", clipboardC
         english ? "Escreva as falas da seção 3 em inglês natural." : "",
       ].filter(Boolean).join("\n\n"),
     },
+    ...prevTurns,
     {
       role: "user",
       content: [
@@ -357,13 +373,28 @@ function explain(lines, { myContext, term, meeting, rollingSummary = "" } = {}) 
   ];
 }
 
-function ask(lines, question, { myContext, withScreen, meeting, rollingSummary = "" } = {}) {
+function ask(lines, question, { myContext, withScreen, meeting, rollingSummary = "", history = [], lang = "auto" } = {}) {
+  const standalone = /^(?:amanhã vai|vai chover|qual (?:é |a |o )|quem é |what is |what are |will it |tell me about |walk me through |how do you )/i.test(String(question).trim()) &&
+    !/\b(isso|essa|esse|disso|dele|dela|anterior|mesmo|reunião|discutido|dito|decidido|falou|combinado|meeting|discussed|said|agreed|it|that|this|those|these|previous|same)\b/i.test(question);
+  const prevTurns = standalone ? [] : normalizeHistory(history, 8);
+  const wantEn = lang === "en" || /\b(em ingl[eê]s|in english|responda em ingl[eê]s|reply in english|answer in english)\b/i.test(String(question || ""));
+  const effectiveLang = wantEn ? "en" : lang;
+  const langInstruction = wantEn
+    ? "Answer strictly in natural, fluent English (start with EN: <answer> and optionally add a short PT: <tradução> below). Do NOT answer only in Portuguese. No preamble. Do not invent facts."
+    : "Responda em português. Sem preâmbulo, sem enrolação, código mínimo e pronto para usar. Não invente.";
   return [
-    { role: "system", content: `${base(myContext, meeting)}\nResponda à pergunta com base no contexto atual. Se for para falar, comece com Sugestão. Fatos só se estiverem na transcrição, nas notas, na pauta ou na tela autorizada.` },
-    { role: "user", content: `${transcriptBlock(lines, { rollingSummary })}
+    {
+      role: "system",
+      content: `${base(myContext, meeting, { lang: effectiveLang })}\nResponda à pergunta de forma curta, direta e simples, priorizando exclusivamente a pergunta atual. Se o assunto mudou, ignore respostas e assuntos anteriores. Use histórico apenas para resolver referências ou pedidos de continuação. Dê a conclusão primeiro. Se faltarem dados atuais ou localização, diga o que falta sem adivinhar. Se for para falar na call, comece com Sugestão. Quando a pergunta envolver código ou passo técnico, entregue a solução mais simples, moderna e enxuta possível (ex.: Vite em vez de Create React App, sem boilerplate nem seções desnecessárias). Fatos só se estiverem na transcrição, nas notas, na pauta ou na tela autorizada.`,
+    },
+    ...prevTurns,
+    {
+      role: "user",
+      content: `${standalone ? "" : transcriptBlock(lines, { rollingSummary })}
 Pergunta: ${question}
 ${withScreen ? SCREEN_NOTE : ""}
-Responda em português. Sem preâmbulo. Não invente.` },
+${langInstruction}`,
+    },
   ];
 }
 

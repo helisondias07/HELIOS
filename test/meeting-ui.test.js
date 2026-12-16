@@ -94,7 +94,9 @@ test("overlay encerra captura no X e no stop da janela", () => {
   assert.match(app, /getTracks\(\)\.forEach\(\(t\) => t\.stop\(\)\)/);
   assert.match(app, /deltaHandlers\.clear/);
   assert.match(app, /api\.onMeetingStop/);
-  assert.match(app, /if \(state\.recording\) return;/);
+  assert.doesNotMatch(app, /e\.altKey/);
+  assert.match(main, /const SESSION_HOTKEYS = \{ "CommandOrControl\+Shift\+Y": "assist" \};/);
+  assert.match(app, /if \(n === "assist" && state.recording\) \$\("chipSay"\)\.click\(\)/);
   assert.match(preload, /onMeetingStop/);
   assert.match(main, /closeMeetingNow\(\)/);
   assert.match(html, /id="modeSeg"/);

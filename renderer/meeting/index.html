@@ -33,15 +33,17 @@
     <button id="btnLogo" class="logo" type="button" aria-label="Mostrar ou esconder o painel"><span class="mark hx-mark" aria-hidden="true"></span></button>
     <span id="phase" class="phase">Pronto</span>
     <span id="conversationBadge" class="conversation-badge hidden" role="status" aria-live="polite">● Ouvindo</span>
+    <span class="pdiv" aria-hidden="true"></span>
     <div id="modeSeg" class="seg" role="group" aria-label="Modo da sessão">
       <button type="button" class="seg-b active" data-mode="meeting" title="Modo Reunião">Reunião</button>
-      <button type="button" class="seg-b" data-mode="livecoding" title="Modo Código / Pair Programming (Alt+C)">Código</button>
+      <button type="button" class="seg-b" data-mode="livecoding" title="Modo Código / Pair Programming">Código</button>
     </div>
     <div id="langSeg" class="seg" role="group" aria-label="Idioma da fala">
       <button type="button" class="seg-b" data-lang="pt" title="Português">PT</button>
       <button type="button" class="seg-b" data-lang="en" title="Inglês com tradução ao vivo">EN</button>
-      <button type="button" class="seg-b active" data-lang="auto" title="Detecção automática PT/EN">Auto</button>
+      <button type="button" class="seg-b active" data-lang="auto" title="Detecção automática PT/EN/outros">Auto</button>
     </div>
+    <span class="pdiv" aria-hidden="true"></span>
     <button id="btnStart" class="ib rec" type="button" aria-label="Ouvir ou pausar"><svg><use href="#i-mic"/></svg><span class="dot" id="dot"></span></button>
     <button id="btnEnd" class="end hidden" type="button" aria-label="Encerrar sessão">Encerrar <span id="timer" class="timer">00:00</span></button>
     <button id="protBadge" class="ib prot" type="button" aria-pressed="true" aria-label="Proteção ligada, desligar proteção" title="Proteção ligada · clique para mostrar o HELIOS no compartilhamento"><svg><use href="#i-shield"/></svg><span id="protectionLabel">Oculto</span></button>
@@ -58,48 +60,59 @@
     <label class="mrow"><span>Contexto de tela</span><input id="mScreen" type="checkbox"></label>
     <label class="mrow mcol"><span>Monitor / Janela</span><select id="mScreenSource"><option value="">Tela principal</option></select></label>
     <label class="mrow"><span>Área de transferência (Código)</span><input id="mClip" type="checkbox"></label>
-    <p class="mnote">Ctrl+Shift+Espaço oculta sem parar o áudio. Alt+S sugere fala, Alt+F gera follow-ups, Alt+R abre o recap, Alt+P pesquisa e Alt+C gera o guia de código.</p>
+    <button id="mQuit" type="button" role="menuitem">Sair do HELIOS</button>
+    <p class="mnote">Ctrl+Shift+Y aciona Respostas durante a reunião, mesmo em outro aplicativo.</p>
   </div>
 
   <div id="card" class="card hidden">
-    <div id="chips" class="chips">
-      <button id="chipSay" class="chip" type="button" title="O que falar agora, com dados pesquisados em tempo real (Alt+S)"><svg><use href="#i-say"/></svg>Respostas</button>
-      <button id="chipFollowup" class="chip" type="button" title="Três perguntas curtas para aprofundar (Alt+F)"><svg><use href="#i-ask"/></svg>Follow-up</button>
-      <button id="chipResearch" class="chip" type="button" title="Pesquisar um termo relacionado à reunião (Alt+P)"><svg><use href="#i-ask"/></svg>Pesquisar</button>
-      <button id="chipCode" class="chip" type="button" title="Guia passo a passo para digitar no VS Code (Alt+C)"><svg><use href="#i-code"/></svg>Live Coding</button>
-      <button id="chipConversation" class="chip" type="button" aria-pressed="false" title="Responder automaticamente às falas do seu microfone (Alt+V)"><svg><use href="#i-mic"/></svg><span id="conversationLabel">Conversa</span></button>
-      <button id="chipInsights" class="chip on" type="button" title="Recap de fatos, decisões e pendências (Alt+R)"><svg><use href="#i-spark"/></svg>Recap</button>
-      <button id="chipSubtitle" class="chip" type="button" aria-pressed="false" title="Mostrar legendas em português só das falas remotas"><svg><use href="#i-lines"/></svg>Legenda</button>
-      <button id="chipNotes" class="chip" type="button" title="Notas rápidas com horário"><svg><use href="#i-note"/></svg>Notas</button>
-      <button id="chipTranscript" class="chip" type="button" title="Transcrição ao vivo"><svg><use href="#i-lines"/></svg>Falas</button>
-      <span class="grow"></span>
-      <button id="chipShot" class="chip ic" type="button" aria-label="Capturar prévia da tela" title="Capturar prévia da tela (Ctrl+Shift+Enter)"><svg><use href="#i-screen"/></svg></button>
+    <div id="chips" class="chips-wrap">
+      <div class="chips chips-primary" role="toolbar" aria-label="Ações de IA">
+        <button id="chipSay" class="chip primary" type="button" title="O que falar agora, com dados pesquisados em tempo real (Ctrl+Shift+Y)"><svg><use href="#i-say"/></svg>Respostas</button>
+        <button id="chipFollowup" class="chip primary" type="button" title="Três perguntas curtas para aprofundar"><svg><use href="#i-ask"/></svg>Follow-up</button>
+        <button id="chipResearch" class="chip primary" type="button" title="Pesquisar um termo relacionado à reunião"><svg><use href="#i-ask"/></svg>Pesquisar</button>
+        <button id="chipCode" class="chip primary" type="button" title="Guia passo a passo para digitar no VS Code"><svg><use href="#i-code"/></svg>Live Coding</button>
+        <button id="chipConversation" class="chip primary" type="button" aria-pressed="false" title="Responder automaticamente às falas do seu microfone"><svg><use href="#i-mic"/></svg><span id="conversationLabel">Conversa</span></button>
+      </div>
+      <div class="chips chips-secondary" role="toolbar" aria-label="Ferramentas da reunião">
+        <button id="chipSubtitle" class="chip sub" type="button" aria-pressed="false" title="Mostrar legendas em português das falas remotas"><svg><use href="#i-lines"/></svg>Legenda</button>
+        <button id="chipInsights" class="chip sub on" type="button" title="Recap de fatos, decisões e pendências"><svg><use href="#i-spark"/></svg>Recap</button>
+        <button id="chipNotes" class="chip sub" type="button" title="Notas rápidas com horário"><svg><use href="#i-note"/></svg>Notas</button>
+        <button id="chipTranscript" class="chip sub" type="button" title="Transcrição ao vivo"><svg><use href="#i-lines"/></svg>Falas</button>
+        <span class="grow"></span>
+        <button id="chipShot" class="chip sub ic" type="button" aria-label="Capturar prévia da tela" title="Capturar prévia da tela"><svg><use href="#i-screen"/></svg></button>
+      </div>
     </div>
     <p id="voiceHint" class="voice-hint hidden" aria-live="polite"></p>
     <p id="screenHint" class="voice-hint hidden">Contexto de tela ativo nesta sessão.</p>
 
     <div id="subtitleBox" class="subtitle-box hidden" role="status" aria-live="polite" aria-atomic="true" data-state="waiting">
       <span id="subtitleStatus" class="subtitle-status">PT · aguardando</span>
-      <span id="subtitleText" class="subtitle-text">A legenda aparecerá quando o outro falar em inglês.</span>
+      <span id="subtitleText" class="subtitle-text">A legenda em português aparecerá quando o outro falar em outro idioma.</span>
     </div>
     <button id="termOffer" class="chip q term-offer hidden" type="button" title="Pesquisar um termo técnico citado na fala remota">
       O que é isso? <kbd id="termOfferText"></kbd>
     </button>
 
     <div id="answer" class="answer hidden" aria-live="polite">
-      <div id="ansAsk" class="ans-ask hidden"></div>
+      <div id="ansHistory" class="ans-history hidden"></div>
+      <div class="ans-bar">
+        <div id="ansAsk" class="ans-ask hidden"></div>
+        <div class="ans-right">
+          <div class="ans-tools">
+            <button id="btnClearThread" class="mini hidden" type="button" title="Limpar conversa atual">Limpar</button>
+            <button id="btnCopyCode" class="mini hidden" type="button">Copiar código</button>
+            <button id="btnMore" class="mini hidden" type="button">Mais</button>
+            <button id="btnCopy" class="ib sm" type="button" aria-label="Copiar"><svg><use href="#i-copy"/></svg></button>
+          </div>
+        </div>
+      </div>
       <div id="ansMain" class="ans-main"></div>
       <div id="ansSub" class="ans-sub"></div>
-      <div class="ans-tools">
-        <button id="btnCopyCode" class="mini hidden" type="button">Copiar código</button>
-        <button id="btnMore" class="mini hidden" type="button">Mais</button>
-        <button id="btnCopy" class="ib sm" type="button" aria-label="Copiar"><svg><use href="#i-copy"/></svg></button>
-      </div>
     </div>
 
     <div id="codeBox" class="code-box hidden">
       <p class="voice-hint">Guia mastigado para digitar no VS Code enquanto compartilha a tela: pasta e arquivo exatos, micro-passos numerados na ordem de digitação e a frase pronta para falar em cada passo. Nada roda sozinho — só quando você pedir.</p>
-      <button id="btnGenGuide" class="chip" type="button"><svg><use href="#i-code"/></svg>Gerar Guia (Alt+C)</button>
+      <button id="btnGenGuide" class="chip" type="button"><svg><use href="#i-code"/></svg>Gerar Guia</button>
     </div>
 
     <div id="shotBox" class="shot hidden">
@@ -121,7 +134,7 @@
 
     <form id="askForm" class="ask">
       <button id="btnVoiceAsk" class="ib sm" type="button" title="Armar pergunta por voz: a próxima fala sua vira pergunta (clique de novo para cancelar)" aria-label="Perguntar por voz"><svg><use href="#i-mic"/></svg></button>
-      <input id="askInput" autocomplete="off" placeholder="Pergunte, digite um termo para Alt+P ou instrução…">
+      <input id="askInput" autocomplete="off" placeholder="Pergunte, pesquise um termo ou instrução…">
       <button type="submit" class="ib" aria-label="Enviar"><svg><use href="#i-send"/></svg></button>
     </form>
   </div>

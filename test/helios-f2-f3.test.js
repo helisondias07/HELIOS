@@ -187,17 +187,15 @@ test("F2: live caption updates first translated word and measures from captured 
   assert.equal(state.lines[0].pt, undefined, "caption-only text is not written into the transcript");
 });
 
-test("F3: UI offers remote technical terms, wires research and exposes follow-up/recap shortcuts", () => {
+test("F3: UI offers remote technical terms, wires research and keeps follow-up/recap buttons", () => {
   const html = read("renderer", "meeting", "index.html");
   const source = rendererSource();
-  assert.match(html, /Alt\+F gera follow-ups, Alt\+R abre o recap/);
+  assert.match(html, /Ctrl\+Shift\+Y aciona Respostas/);
   assert.match(html, /id="termOffer"/);
   assert.match(source, /if \(!line \|\| line\.who !== "them"\) return/);
   assert.match(source, /api\.research\(linesForAI\(\), term, rid\)/);
   assert.match(source, /\$\("chipFollowup"\)\.onclick = \(\) => runFollowups\(\)/);
   assert.match(source, /\$\("chipInsights"\)\.onclick = \(\) => runRecap\(\)/);
-  assert.match(source, /e\.altKey && !typing && \(e\.key === "f" \|\| e\.key === "F"\)/);
-  assert.match(source, /e\.altKey && !typing && \(e\.key === "r" \|\| e\.key === "R"\)/);
 });
 
 test("F3: only remote technical terms expose the research action", async () => {

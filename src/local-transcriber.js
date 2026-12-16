@@ -54,7 +54,10 @@ async function transcribeLocal(audio, { language = "auto", signal } = {}) {
   ], { input: Buffer.from(audio), signal });
   if (!ffmpeg.length) return { text: "", language: "", skipped: true };
   const python = process.env.HELIOS_LOCAL_PYTHON || "python";
-  const helper = path.join(__dirname, "local-transcriber.py");
+  const rawHelper = path.join(__dirname, "local-transcriber.py");
+  const helper = rawHelper.includes("app.asar") && !rawHelper.includes("app.asar.unpacked")
+    ? rawHelper.replace("app.asar", "app.asar.unpacked")
+    : rawHelper;
   const request = Buffer.from(JSON.stringify({
     audio: ffmpeg.toString("base64"),
     language: ["pt", "en"].includes(language) ? language : "auto",

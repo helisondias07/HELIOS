@@ -57,6 +57,8 @@ function createLiveCodingWindow({ BrowserWindow, rendererPath, preloadPath, getP
     if (liveWindow()) return win;
     loaded = false;
     win = new BrowserWindow(liveCodingBrowserOptions(preloadPath));
+    if (typeof win.setMinimumSize === "function") win.setMinimumSize(420, 420);
+    if (typeof win.setSize === "function") win.setSize(640, 740);
     applyWindowProtection(win, getProtection());
     if (typeof win.setAlwaysOnTop === "function") win.setAlwaysOnTop(true, "screen-saver");
     if (typeof win.setVisibleOnAllWorkspaces === "function") win.setVisibleOnAllWorkspaces(true);
@@ -76,6 +78,16 @@ function createLiveCodingWindow({ BrowserWindow, rendererPath, preloadPath, getP
     const target = ensureWindow();
     if (loaded) {
       sendGuide();
+      if (!target.isVisible()) target.showInactive();
+    }
+    return { ok: true, opacity };
+  }
+
+  function updateStream({ text = "", streaming = true } = {}) {
+    pendingGuide = String(text || "").slice(0, 50000);
+    const target = ensureWindow();
+    if (loaded) {
+      target.webContents.send("livecoding:guide", { text: pendingGuide, opacity, streaming: Boolean(streaming) });
       if (!target.isVisible()) target.showInactive();
     }
     return { ok: true, opacity };
@@ -121,7 +133,7 @@ function createLiveCodingWindow({ BrowserWindow, rendererPath, preloadPath, getP
     return target ? applyWindowProtection(target, enabled) : null;
   }
 
-  return { open, hide, navigate, setOpacity, toggleClickThrough, applyProtection, getWindow: liveWindow };
+  return { open, updateStream, hide, navigate, setOpacity, toggleClickThrough, applyProtection, getWindow: liveWindow };
 }
 
 module.exports = { createLiveCodingWindow, liveCodingBrowserOptions, normalizeOpacity };

@@ -165,7 +165,7 @@
     if (line.who !== 'them' && !(interview && line.lang === 'en')) return false;
     if (mode === 'pt') return false;
     if (mode === 'en') return line.lang !== 'pt';
-    return line.lang === 'en';
+    return Boolean(line.lang && line.lang !== 'pt');
   }
 
   /**

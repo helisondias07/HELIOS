@@ -8,12 +8,13 @@ const DEFAULTS = {
   closeToTray: true,
   contentProtection: true,
   hideFromScreenSharing: true,
+  localAsrFallback: true,
   provider: "groq",
   sttModel: "whisper-large-v3-turbo",
   llmModel: "openai/gpt-oss-120b",
   fastModel: "openai/gpt-oss-20b",
   geminiModel: "gemini-flash-lite-latest",
-  chunkSeconds: 5,
+  chunkSeconds: 3,
   translate: false,
   captureMic: true,
   captureSystem: true,
@@ -33,7 +34,7 @@ const DEFAULTS = {
 };
 
 const NUMBER_KEYS = new Set(["chunkSeconds", "opacity", "liveCodingOpacity", "translateHistory", "translateContextChars"]);
-const BOOL_KEYS = new Set(["closeToTray", "contentProtection", "hideFromScreenSharing", "translate", "captureMic", "captureSystem", "captureScreen", "includeClipboard"]);
+const BOOL_KEYS = new Set(["closeToTray", "contentProtection", "hideFromScreenSharing", "localAsrFallback", "translate", "captureMic", "captureSystem", "captureScreen", "includeClipboard"]);
 
 function createSettings(dir) {
   const file = path.join(dir, "settings.json");

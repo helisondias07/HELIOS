@@ -10,6 +10,7 @@ const rolling = require("./rolling-summary");
 const { PLAYBOOKS, getPlaybook, isInterview } = require("./playbooks");
 const { friendlyError } = require("./meeting-errors");
 const { redact } = require("../server/util");
+const { transcribeLocal } = require("./local-transcriber");
 const mock_ = require("./meeting-mock");
 
 function roteiroOffline(topic) {
@@ -304,12 +305,18 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
       if (current.gemini) plan.push({ p: "gemini", m: current.geminiModel, tries: 1, timeoutMs: 3000, noThinking: true });
       if (current.groq) plan.push({ p: "groq", m: current.fastModel, tries: 1, timeoutMs: 8000, reasoning: "low" });
     } else if (imageBase64) {
-      if (!current.gemini) throw new Error("A análise de tela usa o Gemini. Cole a chave em Ajustes.");
-      const models = [VISION_MODEL, current.geminiModel].filter((name, i, all) => name && all.indexOf(name) === i);
-      for (const name of models) plan.push({ p: "gemini", m: name });
+      if (!current.gemini && !current.groq) throw new Error("A análise de tela usa o Gemini. Cole a chave em Ajustes.");
+      if (current.gemini) {
+        const models = [current.geminiModel, VISION_MODEL].filter((name, i, all) => name && all.indexOf(name) === i);
+        for (const name of models) plan.push({ p: "gemini", m: name, tries: 1, timeoutMs: 8000, noThinking: true });
+      }
+      if (current.groq) {
+        plan.push({ p: "groq", m: current.fastModel || current.llmModel, tries: 1, timeoutMs: 8000, reasoning: "low" });
+        if (current.llmModel && current.llmModel !== current.fastModel) plan.push({ p: "groq", m: current.llmModel, tries: 1, timeoutMs: 10000, reasoning: "low" });
+      }
     } else {
-      const groq = current.groq ? (fast ? [current.fastModel, current.llmModel] : [current.llmModel, current.fastModel]).map((model) => ({ p: "groq", m: model })) : [];
-      const gem = current.gemini ? [{ p: "gemini", m: search ? VISION_MODEL : current.geminiModel }] : [];
+      const groq = current.groq ? (fast ? [current.fastModel, current.llmModel] : [current.llmModel, current.fastModel]).map((model) => ({ p: "groq", m: model, tries: 2, timeoutMs: 10000, reasoning: "low" })) : [];
+      const gem = current.gemini ? [{ p: "gemini", m: current.geminiModel || VISION_MODEL, tries: 1, timeoutMs: 10000, noThinking: true }] : [];
       plan.push(...(current.provider === "gemini" ? [...gem, ...groq] : [...groq, ...gem]));
     }
     if (!plan.length) throw new Error("Nenhuma chave de API no cofre. Abra Ajustes e cole a chave da Groq.");
@@ -355,8 +362,10 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
   async function transcribeInner(audio, mime, who, mode, signal) {
     const current = cfg();
     const order = (current.provider === "gemini" ? ["gemini", "groq"] : ["groq", "gemini"]).filter((name) => current[name]);
-    if (!order.length) throw new Error("Nenhuma chave de API no cofre. Cole a chave da Groq para transcrever.");
+    const allowLocal = current.localAsrFallback !== false;
+    if (!order.length && !allowLocal) throw new Error("Nenhuma chave de API no cofre. Cole a chave da Groq para transcrever.");
     const gloss = loadGlossary();
+    const lang = transcribeLang(current.meetingLang, who, mode);
     let lastErr;
     for (const name of order) {
       try {
@@ -366,7 +375,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
             model: current.sttModel,
             audio,
             mime,
-            language: transcribeLang(current.meetingLang, who, mode),
+            language: lang,
             prompt: gloss.whisper,
             timeoutMs: 12000,
             signal,
@@ -376,10 +385,23 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
       } catch (err) {
         lastErr = err;
         if (signal && signal.aborted) break;
-        if (lastErr && lastErr.status === 429 && order.length === 1) break;
+        if (lastErr && lastErr.status === 429 && order.length === 1 && !allowLocal) break;
       }
     }
-    throw lastErr;
+    if (allowLocal && !(signal && signal.aborted)) {
+      try {
+        const local = await transcribeLocal(audio, { language: lang, signal });
+        return {
+          text: providers.cleanHallucination(local && local.text ? local.text : ""),
+          language: providers.normLang(local && local.language ? local.language : ""),
+          skipped: Boolean(local && local.skipped),
+          provider: "local-asr",
+        };
+      } catch (localErr) {
+        if (!lastErr) lastErr = localErr;
+      }
+    }
+    throw lastErr || new Error("Nenhuma chave de API no cofre. Cole a chave da Groq para transcrever.");
   }
 
   let pendingShot = null;
@@ -398,9 +420,9 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     return enqueueCapture(async () => {
       const targetId = preferredSourceId();
       const wantWindow = targetId.startsWith("window:");
-      const maxW = codeMode ? 1440 : 1280;
-      const maxH = codeMode ? 900 : 800;
-      const quality = codeMode ? 82 : 76;
+      const maxW = codeMode ? 1440 : 1024;
+      const maxH = codeMode ? 900 : 640;
+      const quality = codeMode ? 80 : 65;
       const display = screen.getPrimaryDisplay();
       const sources = await Promise.race([
         desktopCapturer.getSources({
@@ -427,7 +449,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
   async function shotForSuggest() {
     if (!sessionAllowsScreen()) return null;
     if (mock || !cfg().gemini) return null;
-    const fresh = liveShot && Date.now() - liveShot.at <= 12000;
+    const fresh = liveShot && Date.now() - liveShot.at <= 1500;
     if (!fresh) {
       try { await refreshLiveShot(); } catch { /* segue sem print */ }
     }
@@ -617,7 +639,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
       rememberSuggestion(session && session.id, prompts.latestQuestion(lines), text);
       return { ...result, text };
     }
-    return chat(messages, { fast: !more && !image, maxTokens: more ? 900 : 550, imageBase64: image, onDelta: stream(rid), search: true });
+    return chat(messages, { fast: !more, maxTokens: more ? 750 : 340, imageBase64: image, onDelta: stream(rid), search: true });
   }));
 
   ipcMain.handle("ai:research", wrap(async (lines, topic, rid) => {
@@ -664,6 +686,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
         promptHint: opts.promptHint || "",
         lang,
         withScreen: !!image,
+        history: Array.isArray(opts.history) ? opts.history : [],
       }),
       { imageBase64: image, maxTokens: 2200, temperature: 0.15, onDelta: stream(rid), search: true }
     );
@@ -832,7 +855,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
     await shell.openExternal(parsed.toString());
     return {};
   }));
-  ipcMain.handle("ai:ask", wrap(async (lines, question, withScreen, rid, screenMode) => {
+  ipcMain.handle("ai:ask", wrap(async (lines, question, withScreen, rid, screenMode, history = [], lang = "auto") => {
     let image = null;
     let warn = "";
     if (withScreen) {
@@ -840,7 +863,7 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
       warn = plan.warn;
       if (screenMode === "voice") {
         if (plan.capture) {
-          const fresh = liveShot && Date.now() - liveShot.at <= LIVE_SHOT_MS;
+          const fresh = liveShot && Date.now() - liveShot.at <= 1500;
           if (!fresh) {
             try { await refreshLiveShot(); } catch { /* usa o último print */ }
           }
@@ -859,8 +882,10 @@ function registerMeeting({ getWin, getMain, closeMeeting, settings, vault, meeti
         withScreen: !!image,
         meeting: meetingText(lines),
         rollingSummary: rollingFor(lines),
+        history: Array.isArray(history) ? history : [],
+        lang: lang || settings.get("meetingLang") || "auto",
       }),
-      { imageBase64: image, onDelta: stream(rid), maxTokens: image ? 900 : 500, search: true }
+      { fast: !image, imageBase64: image, onDelta: stream(rid), maxTokens: image ? 700 : 450, search: true }
     );
     return warn ? { ...result, warn } : result;
   }));

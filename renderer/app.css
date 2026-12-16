@@ -18,10 +18,16 @@ html, body { margin: 0; height: 100%; background: var(--helios-eclipse); color: 
 .rail { padding: 16px; border-right: 1px solid var(--helios-brasa); background: var(--helios-obsidiana); display: flex; flex-direction: column; gap: 8px; }
 .lbl { margin: 16px 0 0; font-size: 12px; font-weight: 500; color: var(--helios-nevoa); letter-spacing: .04em; text-transform: uppercase; }
 .list { display: flex; flex-direction: column; gap: 4px; overflow: auto; }
-.item { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 12px; min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--helios-nevoa); cursor: pointer; }
-.item.on, .item:hover { background: var(--helios-basalto); color: var(--helios-marfim); }
-.item.on { box-shadow: inset 3px 0 0 var(--helios-ouro); }
+.item-row { display: flex; align-items: center; gap: 4px; border-radius: 10px; }
+.item-row:hover, .item-row.on { background: var(--helios-basalto); }
+.item-row.on { box-shadow: inset 3px 0 0 var(--helios-ouro); }
+.item { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--helios-nevoa); cursor: pointer; }
+.item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item.on, .item-row:hover .item { color: var(--helios-marfim); }
 .item small { color: var(--helios-nevoa); font-size: 12px; }
+.item-del { flex: none; width: 32px; height: 32px; margin-right: 4px; border: 0; border-radius: 8px; background: transparent; color: var(--helios-nevoa); font-size: 13px; cursor: pointer; opacity: 0.6; transition: opacity 150ms ease, color 150ms ease, background-color 150ms ease; }
+.item-row:hover .item-del, .item-del:focus-visible { opacity: 1; }
+.item-del:hover { color: var(--helios-erro); background: color-mix(in srgb, var(--helios-erro) 14%, transparent); }
 .history-search-label { margin-top: 16px; font-size: 12px; font-weight: 500; color: var(--helios-nevoa); }
 .rail #historySearch { width: 100%; box-sizing: border-box; height: 44px; }
 .history-search-results:empty { display: none; }

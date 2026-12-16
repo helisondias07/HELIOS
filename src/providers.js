@@ -195,15 +195,18 @@ async function geminiChat({ key, model, messages, imageBase64, search = false, o
   const body = toGemini(messages, imageBase64, { temperature: temperature != null ? temperature : (imageBase64 ? 0.15 : undefined), maxOutputTokens: maxTokens });
   if (noThinking) {
     body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    try {
-      return await geminiGenerate({ key, model, body, onDelta, timeoutMs, tries, signal });
-    } catch (err) {
-      if (!err || err.status !== 400) throw err;
-      delete body.generationConfig.thinkingConfig;
-    }
   }
-  if (search) body.tools = [{ google_search: {} }];
-  return geminiGenerate({ key, model, body, onDelta, timeoutMs, tries, signal });
+  if (search && !imageBase64) {
+    body.tools = [{ google_search: {} }];
+  }
+  try {
+    return await geminiGenerate({ key, model, body, onDelta, timeoutMs, tries, signal });
+  } catch (err) {
+    if (!err || err.status !== 400 || (!body.generationConfig.thinkingConfig && !body.tools)) throw err;
+    delete body.generationConfig.thinkingConfig;
+    delete body.tools;
+    return geminiGenerate({ key, model, body, onDelta, timeoutMs, tries, signal });
+  }
 }
 
 async function geminiTranscribe({ key, model, audio, mime, timeoutMs = 12000, signal }) {

@@ -12,7 +12,7 @@ const state = {
   diag: [], aiBusy: false, autoTimer: null, autoAskedId: 0, autoPending: false,
   conversationMode: false,
   subtitleEnabled: false, subtitleState: "waiting", subtitleText: "", subtitleLineId: 0, translationRid: 0,
-  translationInFlightId: 0, termOffer: "",
+  translationInFlightId: 0, termOffer: "", lastCodeGuide: "", codeChat: [],
 };
 // Diagnóstico do pipeline de áudio (anel curto, só em memória): bloco gravado → STT → linha / descarte.
 function diag(ev, data = {}) {
@@ -40,8 +40,8 @@ function syncSegs() {
   document.documentElement.classList.toggle("mode-en", lang === "en");
   syncProtectionUi();
   $("askInput").placeholder = mode === "livecoding"
-    ? "Instrução para Código (Alt+C), termo (Alt+P) ou pergunta…"
-    : "Pergunte ou pesquise um termo da reunião (Alt+P)…";
+    ? "Instrução para Código, termo ou pergunta…"
+    : "Pergunte ou pesquise um termo da reunião…";
 }
 
 function syncProtectionUi() {
@@ -85,7 +85,7 @@ function toastOnce(msg, ms = 5000) {
   toast(msg, ms);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const chunkSecs = () => state.chunkAuto || Number(state.settings.chunkSeconds) || 5;
+const chunkSecs = () => state.chunkAuto || Number(state.settings.chunkSeconds) || 3;
 
 function onRateLimit(where) {
   if (chunkSecs() < 8) {
@@ -180,18 +180,18 @@ function extractCodeBlock(text) {
   return m ? m[1].trim() : "";
 }
 
-function renderFormattedAnswer(rawText) {
+function renderInlineMd(line) {
+  let html = esc(line);
+  html = html.replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
+  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  return html;
+}
+
+function renderFormattedHtml(rawText) {
   const raw = String(rawText || "");
-  if (!raw.includes("```") && !/^#{2,3}\s+/m.test(raw)) {
-    const parts = LineUtil.proseParts(raw);
-    $("ansMain").textContent = parts.main;
-    $("ansSub").textContent = parts.sub || "";
-    return;
-  }
-  $("ansSub").textContent = "";
-  state.codeBlocks = [];
   const segments = raw.split(/(```[\s\S]*?```)/g);
-  const html = segments.map((seg) => {
+  return segments.map((seg) => {
     if (seg.startsWith("```") && seg.endsWith("```")) {
       const inner = seg.replace(/^```[^\n]*\n?/, "").replace(/```$/, "").trim();
       const idx = state.codeBlocks.push(inner) - 1;
@@ -200,15 +200,33 @@ function renderFormattedAnswer(rawText) {
     return seg
       .split(/\r?\n/)
       .map((line) => {
-        const hm = line.match(/^#{2,3}\s+(.+)$/);
-        if (hm) return `<div class="ans-h">${esc(hm[1])}</div>`;
-        // Fala pronta (EN:) em destaque; tradução (PT:) discreta logo abaixo.
-        if (/^\s*PT:/.test(line)) return `<span class="ans-pt">${esc(line)}</span>`;
-        return esc(line);
+        const trimmed = line.trim();
+        if (!trimmed) return "";
+        const hm = trimmed.match(/^#{2,3}\s+(.+)$/);
+        if (hm) return `<div class="ans-h">${renderInlineMd(hm[1].replace(/\*\*/g, ""))}</div>`;
+        if (/^\*\*[^*]+\*\*:?$/.test(trimmed)) return `<div class="ans-h">${esc(trimmed.replace(/\*\*/g, "").replace(/:$/, ""))}</div>`;
+        if (/^\s*PT:/.test(line)) return `<div class="ans-pt">${renderInlineMd(trimmed)}</div>`;
+        const bm = trimmed.match(/^[-*•]\s+(.+)$/);
+        if (bm) return `<div class="ans-li"><span class="ans-dot">•</span><span>${renderInlineMd(bm[1])}</span></div>`;
+        const nm = trimmed.match(/^(\d{1,2})\.\s+(.+)$/);
+        if (nm) return `<div class="ans-li"><span class="ans-num">${nm[1]}.</span><span>${renderInlineMd(nm[2])}</span></div>`;
+        return `<div class="ans-p">${renderInlineMd(trimmed)}</div>`;
       })
-      .join("\n");
+      .filter(Boolean)
+      .join("");
   }).join("");
-  $("ansMain").innerHTML = html;
+}
+
+function renderFormattedAnswer(rawText) {
+  const raw = String(rawText || "");
+  if (!raw.includes("```") && !/^#{2,3}\s+/m.test(raw) && !/\*\*|`|^[-*•]\s+/m.test(raw)) {
+    const parts = LineUtil.proseParts(raw);
+    $("ansMain").textContent = parts.main;
+    $("ansSub").textContent = parts.sub || "";
+    return;
+  }
+  $("ansSub").textContent = "";
+  $("ansMain").innerHTML = renderFormattedHtml(raw);
 }
 
 function paintAnswer(text, streaming = false) {
@@ -231,26 +249,90 @@ function showAsked(asked) {
   q.textContent = t;
   q.classList.toggle("hidden", !t);
 }
+function renderThreadHistory(excludeLast = false) {
+  const box = $("ansHistory");
+  const clearBtn = $("btnClearThread");
+  if (!box) return;
+  const items = excludeLast ? state.chat.slice(0, -1) : state.chat.slice();
+  if (clearBtn) clearBtn.classList.toggle("hidden", state.chat.length === 0);
+  if (!items.length) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  state.codeBlocks = [];
+  box.innerHTML = items.slice(currentMode() === "livecoding" ? -6 : -12).map((entry) => {
+    const q = esc(entry.asked || entry.title || "");
+    const a = renderFormattedHtml(entry.text || "");
+    return `<div class="ans-turn"><div class="ans-turn-q">${q}</div><div class="ans-turn-a">${a}</div></div>`;
+  }).join("");
+  if (currentMode() !== "livecoding") {
+    const details = document.createElement("details");
+    const label = document.createElement("summary");
+    label.textContent = "Conversas anteriores (" + Math.min(12, items.length) + ")";
+    details.append(label, ...box.children);
+    box.replaceChildren(details);
+  }
+  box.classList.remove("hidden");
+}
+
+function buildChatHistory(list = state.chat) {
+  const out = [];
+  for (const entry of (list || []).slice(-4)) {
+    if (entry.asked) out.push({ role: "user", content: entry.asked });
+    if (entry.text) out.push({ role: "assistant", content: entry.text });
+  }
+  return out;
+}
+
+function clearThread() {
+  if (currentMode() !== "livecoding") {
+    state.rid++;
+    state.aiBusy = false;
+    state.autoPending = false;
+    clearTimeout(state.autoTimer);
+    state.autoTimer = null;
+    if (state.conversationMode) {
+      conversationQueue.setEnabled(false);
+      conversationQueue.setEnabled(true);
+    }
+  }
+  state.chat = [];
+  state.last = null;
+  renderThreadHistory(false);
+  showAsked("");
+  paintAnswer("", false);
+}
+
 function setAnswer(text, { title = "", more = null, asked = "" } = {}) {
   showInsights();
   state.last = { title, text, more, asked };
+  if (typeof renderThreadHistory === "function") renderThreadHistory(state.chat.length > 0 && state.chat[state.chat.length - 1].text === text);
   showAsked(asked);
   paintAnswer(text, false);
   $("btnMore").classList.toggle("hidden", !more);
+  const card = $("card");
+  if (card) card.scrollTop = card.scrollHeight;
 }
 
-async function runAI(title, fn, { more = null, asked = "", isCurrent = () => true } = {}) {
-  showInsights();
-  $("btnMore").classList.add("hidden");
-  showAsked(asked);
-  paintAnswer("", true);
+async function runAI(title, fn, { more = null, asked = "", isCurrent = () => true, onStream = null, showInCard = true } = {}) {
+  if (showInCard) {
+    showInsights();
+    if (typeof renderThreadHistory === "function") renderThreadHistory(false);
+    $("btnMore").classList.add("hidden");
+    showAsked(asked);
+    paintAnswer("", true);
+    const card = $("card");
+    if (card) card.scrollTop = card.scrollHeight;
+  }
   const rid = ++state.rid;
   const t0 = Date.now();
   let firstAt = 0;
   deltaHandlers.set(rid, (t) => {
     if (rid !== state.rid || !isCurrent()) return;
     if (!firstAt) firstAt = Date.now();
-    paintAnswer(t, true);
+    if (showInCard) paintAnswer(t, true);
+    if (typeof onStream === "function") onStream(t);
   });
   state.aiBusy = true;
   let r;
@@ -268,12 +350,12 @@ async function runAI(title, fn, { more = null, asked = "", isCurrent = () => tru
   }
   if (r.cancelled) return r;
   const text = r.ok ? (r.text || "—") : r.error;
-  setAnswer(text, { title, more: r.ok ? more : null, asked });
+  if (r.ok && showInCard) state.chat.push({ role: "bot", title, text, asked });
+  if (showInCard) setAnswer(text, { title, more: r.ok ? more : null, asked });
   if (!r.ok) {
     setPhase("erro", { err: true });
     if (r.rate) onRateLimit("resposta");
   }
-  if (r.ok) state.chat.push({ role: "bot", title, text, asked });
   if (r.warn) toastOnce(r.warn, 6000);
   return r;
 }
@@ -281,10 +363,15 @@ async function runAI(title, fn, { more = null, asked = "", isCurrent = () => tru
 const linesForAI = () => state.lines.map(({ who, text }) => ({ who, text }));
 
 const conversationQueue = HeliosConversation.createConversationQueue({
-  respond: (text, { isCurrent }) => runAI("Conversa", (rid) => api.ask(linesForAI(), text, false, rid), {
-    asked: "Pergunta por voz",
-    isCurrent,
-  }),
+  filterFiller: true,
+  interrupt: (text) => currentMode() !== "livecoding" && (LineUtil.looksLikeQuestion(text) || /[?]$/.test(text)),
+  respond: (text, { isCurrent }) => {
+    const withScreen = Boolean((state.session && state.session.captureScreen) || currentMode() === "livecoding");
+    return runAI("Conversa", (rid) => api.ask(linesForAI(), text, withScreen, rid, withScreen ? "voice" : undefined, buildChatHistory(), effectiveReplyLang()), {
+      asked: `Você: ${text}`,
+      isCurrent,
+    });
+  },
   onState: ({ enabled }) => {
     state.conversationMode = enabled;
     syncConversationUi();
@@ -297,7 +384,7 @@ function setConversationMode(enabled) {
     return false;
   }
   const changed = conversationQueue.setEnabled(enabled);
-  if (!enabled && $("ansAsk").textContent === "Pergunta por voz") {
+  if (!enabled && $("ansAsk").textContent.startsWith("Você:")) {
     $("ansAsk").classList.add("hidden");
     paintAnswer("", false);
   }
@@ -317,14 +404,34 @@ function effectiveReplyLang() {
   return LineUtil.replyLang(state.lines, currentLang(), isInterviewSession());
 }
 
-function assist(more = false) {
+async function flushPendingSpeech(maxWaitMs = 1400) {
+  if (!state.recording) return;
+  let flushed = false;
+  for (const r of state.recs) {
+    if (r && (r.who === "them" || isInterviewSession()) && typeof r.flushNow === "function") {
+      if (r.flushNow()) flushed = true;
+    }
+  }
+  const hasPending = () => sttOn.them || sttQ.them.length > 0 || (isInterviewSession() && (sttOn.me || sttQ.me.length > 0));
+  if (!flushed && !hasPending()) return;
+  const deadline = Date.now() + maxWaitMs;
+  if (flushed) await sleep(90);
+  while (hasPending() && Date.now() < deadline && !state.discard) {
+    await sleep(60);
+  }
+}
+
+async function assist(more = false) {
   const lastId = state.lines.length ? state.lines[state.lines.length - 1].id : 0;
   if (lastId > state.autoAskedId) state.autoAskedId = lastId;
   clearTimeout(state.autoTimer);
   state.autoTimer = null;
+  await flushPendingSpeech(1400);
+  const latestId = state.lines.length ? state.lines[state.lines.length - 1].id : 0;
+  if (latestId > state.autoAskedId) state.autoAskedId = latestId;
   const lang = effectiveReplyLang();
   return runAI("O que falar agora", (rid) => api.suggest(linesForAI(), lang, rid, more), {
-    asked: "O que falar agora",
+    asked: lang === "en" ? "O que falar agora (EN)" : "O que falar agora",
     more: more ? null : () => assist(true),
   });
 }
@@ -348,12 +455,17 @@ function findTechnicalMention(text) {
   const source = String(text || "");
   const known = [
     "Google Cloud", "React Native", "PostgreSQL", "TypeScript", "Kubernetes", "JavaScript", "GraphQL",
-    "GitHub", "GitLab", "MongoDB", "MySQL", "Kafka", "Redis", "Docker", "Shopify", "Stripe", "AWS",
-    "Azure", "OpenAI", "Gemini", "Groq", "React", "Vue", "Svelte", "Wake", "Nuvemshop",
+    "Cloudflare", "WebSocket", "Terraform", "LangChain", "Playwright", "Tailwind", "Supabase", "RabbitMQ",
+    "Electron", "Nuvemshop", "Datadog", "FastAPI", "Next.js", "Node.js", "MongoDB", "Whisper", "OpenAI",
+    "GitHub", "GitLab", "Docker", "Prisma", "Sentry", "Python", "Shopify", "Stripe", "Vercel", "Gemini",
+    "MySQL", "Kafka", "Redis", "Azure", "OAuth", "React", "Svelte", "Nginx", "Linux", "CI/CD", "NoSQL",
+    "Groq", "Wake", "gRPC", "REST", "Vite", "Vue", "AWS", "JWT", "LLM", "RAG", "MCP", "SDK", "API",
+    "SSO", "ORM", "CDN", "SLA", "OKR", "KPI", "MVP", "CRM", "ERP", "ROI", "CORS", "SaaS", "TDD", "DDD",
   ];
   const matches = known.flatMap((term) => {
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`\\b${escaped}\\b`, "ig");
+    const isShortAcronym = /^[A-Z0-9]{2,4}$/.test(term);
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, isShortAcronym ? "gu" : "igu");
     const found = [];
     for (const match of source.matchAll(re)) found.push({ term, at: match.index, length: match[0].length });
     return found;
@@ -361,7 +473,7 @@ function findTechnicalMention(text) {
   if (matches.length) return matches[0].term;
 
   const terms = /[A-Z][A-Za-z0-9+#.-]*(?:\s+[A-Z][A-Za-z0-9+#.-]*){0,2}/g;
-  const triggers = /(?:\buses?|\busing|\bbuilt with|\bbased on|\brunning on|\bdeploy(?:ed)? (?:to|on)|\bmigrat(?:e|ed) to|\bintegrat(?:e|ed) with|\bpartner(?:ed)? with|\bwork(?:ing)? with)\s*$/i;
+  const triggers = /(?:\buses?|\busing|\bbuilt with|\bbased on|\brunning on|\bdeploy(?:ed)? (?:to|on)|\bmigrat(?:e|ed) to|\bintegrat(?:e|ed) with|\bpartner(?:ed)? with|\bwork(?:ing)? with|\busa(?:mos|ndo)?|\btrabalh(?:a|amos|ando) com|\brodando em|\bmigr(?:ar|amos|ando) para|\bintegr(?:ar|ado|ando) com|\bfeito em|\bbaseado em|\bconhece)\s*$/i;
   const candidates = [];
   for (const match of source.matchAll(terms)) {
     if (triggers.test(source.slice(0, match.index))) candidates.push({ term: match[0].trim(), at: match.index });
@@ -389,21 +501,39 @@ function researchMention() {
 async function runLiveCode(customHint = "") {
   const hint = String(customHint || $("askInput").value || "").trim();
   if (hint && !customHint) $("askInput").value = "";
+  const dedicated = typeof api.showLiveCoding === "function";
+  if (dedicated) openCard(false);
+  if (typeof api.streamLiveCoding === "function") {
+    try { api.streamLiveCoding({ text: "", streaming: true }); } catch { /* segue no painel */ }
+  }
   const result = await runAI("Modo Código", (rid) => api.livecode(linesForAI(), {
     promptHint: hint,
     lang: effectiveReplyLang(),
     useScreen: true,
     useClipboard: state.settings.includeClipboard !== false,
-  }, rid), { asked: hint ? `Código: ${hint}` : "Análise de código / tela + clipboard" });
-  if (result && result.ok && typeof api.showLiveCoding === "function") {
-    try { await api.showLiveCoding(result.text); } catch { toast("Não consegui abrir a janela do guia de código."); }
+    history: buildChatHistory(state.codeChat),
+  }, rid), {
+    asked: hint ? `Código: ${hint}` : "Guia Live Coding (tela + clipboard)",
+    showInCard: !dedicated,
+    onStream: (partial) => {
+      if (typeof api.streamLiveCoding === "function") {
+        try { api.streamLiveCoding({ text: partial, streaming: true }); } catch { /* ignore */ }
+      }
+    },
+  });
+  if (result && result.ok) {
+    state.lastCodeGuide = result.text;
+    state.codeChat.push({ asked: hint || "Guia de código atual", text: result.text });
+    if (dedicated) {
+      try { await api.showLiveCoding(result.text); } catch { toast("Não consegui abrir a janela do guia de código."); }
+    }
   }
   return result;
 }
 
 function ask(q) {
   const screen = Boolean((state.session && state.session.captureScreen) || currentMode() === "livecoding");
-  return runAI("Perguntar", (rid) => api.ask(linesForAI(), q, screen, rid, screen ? "voice" : undefined), { asked: q });
+  return runAI("Perguntar", (rid) => api.ask(linesForAI(), q, screen, rid, screen ? "voice" : undefined, buildChatHistory(), effectiveReplyLang()), { asked: q });
 }
 
 function syncVoiceHint() {
@@ -428,9 +558,9 @@ function syncScreenHint() {
   $("screenHint").classList.toggle("hidden", !on);
 }
 
-async function refreshScreen() {
+async function refreshScreen(duringSpeech = false) {
   const allow = Boolean((state.session && state.session.captureScreen) || currentMode() === "livecoding");
-  if (!state.recording || state.discard || state.screenBusy || state.sttBusy || !allow) return;
+  if (!state.recording || state.discard || state.screenBusy || (state.sttBusy && !duringSpeech) || !allow) return;
   state.screenBusy = true;
   try {
     const r = await api.screenRefresh();
@@ -468,7 +598,7 @@ async function runVoiceAsk(question) {
   const withScreen = Boolean((state.session && state.session.captureScreen) || currentMode() === "livecoding");
   setPhase("respondendo…");
   try {
-    const r = await runAI("Pergunta por voz", (rid) => api.ask(linesForAI(), question, withScreen, rid, withScreen ? "voice" : undefined), { asked: question });
+    const r = await runAI("Pergunta por voz", (rid) => api.ask(linesForAI(), question, withScreen, rid, withScreen ? "voice" : undefined, buildChatHistory(), effectiveReplyLang()), { asked: question });
     if (r && r.warn) toastOnce(r.warn, 6000);
   } finally {
     state.voiceBusy = false;
@@ -485,7 +615,12 @@ function shouldTranslateLine(line) {
   return LineUtil.shouldTranslate(line, currentLang(), isInterviewSession());
 }
 function shouldCaptionLine(line) {
-  return Boolean(state.subtitleEnabled && line && line.who === "them" && line.lang === "en" && !line.pt);
+  return Boolean(
+    state.subtitleEnabled
+    && line
+    && ((line.who === "them" && line.lang === "en" && !line.pt)
+      || (line.who === "them" && line.lang && line.lang !== "pt" && !line.pt))
+  );
 }
 function renderSubtitle() {
   const box = $("subtitleBox");
@@ -494,7 +629,7 @@ function renderSubtitle() {
   box.dataset.state = state.subtitleState;
   $("subtitleStatus").textContent = labels[state.subtitleState] || "PT";
   $("subtitleText").textContent = state.subtitleText || (state.subtitleState === "waiting"
-    ? "A legenda aparecerá quando o outro falar em inglês."
+    ? "A legenda em português aparecerá quando o outro falar em outro idioma."
     : "");
   box.classList.toggle("hidden", !state.subtitleEnabled);
   $("chipSubtitle").classList.toggle("on", state.subtitleEnabled);
@@ -514,7 +649,7 @@ function toggleSubtitle() {
   }
   const lastRemote = [...state.lines].reverse().find((line) => line && line.who === "them");
   if (lastRemote && lastRemote.pt) setSubtitle(lastRemote.pt, "complete", lastRemote.id);
-  else if (lastRemote && (lastRemote.lang === "en" || shouldCaptionLine(lastRemote))) {
+  else if (lastRemote && ((lastRemote.lang && lastRemote.lang !== "pt") || shouldCaptionLine(lastRemote))) {
     setSubtitle("Traduzindo a última fala remota…", "streaming", lastRemote.id);
     queueTranslate(lastRemote);
   } else if (lastRemote && lastRemote.lang === "pt") setSubtitle(lastRemote.text, "complete", lastRemote.id);
@@ -534,7 +669,7 @@ function queueTranslate(line) {
     return;
   }
   if (!api.translateBatch || !line || state.pendingTr.some((item) => item.id === line.id) || state.translationInFlightId === line.id) return;
-  if (state.subtitleEnabled && line.who === "them" && line.lang === "en") setSubtitle("Traduzindo…", "streaming", line.id);
+  if (state.subtitleEnabled && line.who === "them" && line.lang && line.lang !== "pt") setSubtitle("Traduzindo…", "streaming", line.id);
   state.pendingTr.push({ id: line.id, text: line.text, captionOnly });
   clearTimeout(state.trTimer);
   state.trTimer = setTimeout(flushTranslate, 140);
@@ -557,7 +692,10 @@ async function flushTranslate() {
   let firstWordAt = 0;
   const endedAt = Number(target && target.audioEndedAt) || Date.now();
   deltaHandlers.set(rid, (chunk) => {
-    streamed += String(chunk || "");
+    const incoming = String(chunk || "");
+    if (!incoming) return;
+    if (!streamed || incoming.startsWith(streamed) || /^\s*1\s*[|.)-]/.test(incoming)) streamed = incoming;
+    else streamed += incoming;
     const text = partialTranslation(streamed);
     if (!text || !target || target.who !== "them" || !state.subtitleEnabled || (state.subtitleLineId && state.subtitleLineId !== target.id)) return;
     if (!firstWordAt && /\S/u.test(text)) {
@@ -692,6 +830,13 @@ function makeRecorder(stream, ctx, analyserSrc, who) {
     const slot = rec.active;
     return !!(slot && !rec.stopped && slot.voicedMs >= 200 && slot.silentMs < 700);
   };
+  rec.flushNow = () => {
+    const slot = rec.active;
+    if (!slot || rec.stopped || slot.voicedMs < 150 || !slot.mr || slot.mr.state !== "recording") return false;
+    rec.active = spawnSlot();
+    slot.mr.stop();
+    return true;
+  };
 
   stream.getAudioTracks().forEach((track) => {
     track.onended = () => {
@@ -765,7 +910,7 @@ function makeRecorder(stream, ctx, analyserSrc, who) {
     }
 
     const cut = who === "me"
-      ? LineUtil.shouldCutVoice({ elapsedMs, voicedMs: slot.voicedMs, silentMs: slot.silentMs, silenceMs: state.conversationMode ? 700 : undefined })
+      ? LineUtil.shouldCutVoice({ elapsedMs, voicedMs: slot.voicedMs, silentMs: slot.silentMs, silenceMs: state.conversationMode ? (currentMode() === "livecoding" ? 700 : 550) : undefined })
       : LineUtil.shouldCut({ elapsedMs, maxMs, voicedMs: slot.voicedMs, silentMs: slot.silentMs });
     if (cut && slot.mr.state === "recording") {
       rec.active = spawnSlot();
@@ -806,7 +951,10 @@ function speakerTalking() {
 function armAuto(lineId, since = Date.now()) {
   clearTimeout(state.autoTimer);
   const line = state.lines.find((item) => item.id === lineId);
-  const delay = line && /\?\s*$/.test(String(line.text || "")) && !speakerTalking() ? 300 : AUTO_SETTLE_MS;
+  const text = String(line?.text || "").trim();
+  const complete = LineUtil.looksLikeQuestion(text) && !/(?:[.]{2,}|…|\b(?:and|or|the|to|with|e|ou|de|com)[.]?)$/i.test(text) &&
+    (/^[^?]+[.!]$/.test(text) || (/^(?:tell me about|walk me through|how do you|me conta sobre|como você) /i.test(text) && text.split(/\s+/).length >= 4 && !/[,;:]$/.test(text)));
+  const delay = speakerTalking() ? AUTO_SETTLE_MS : /[?]$/.test(text) ? 300 : complete ? 450 : AUTO_SETTLE_MS;
   state.autoTimer = setTimeout(() => {
     state.autoTimer = null;
     if (!state.recording || lineId <= state.autoAskedId) return;
@@ -823,6 +971,9 @@ async function handleChunk(blob, who = "them", retried = false, forcedId = 0, au
   if (state.discard) return;
   const id = forcedId || ++seq;
   const t0 = Date.now();
+  if (who === "me" && state.conversationMode && state.session?.captureScreen && currentMode() !== "livecoding" && !retried) {
+    void refreshScreen(true);
+  }
   const r = await api.transcribe(await blob.arrayBuffer(), blob.type, who, currentLang());
   diag("stt", { who, ms: Date.now() - t0, ok: r.ok, text: String(r.text || r.error || "").slice(0, 120), skipped: !!r.skipped, cancelled: !!r.cancelled, rate: !!r.rate });
   if (state.discard || r.cancelled) return;
@@ -1100,6 +1251,16 @@ function bind() {
       state.settings = await api.setSettings(patch);
       hydrateSession(state.settings.session || state.session);
       if (state.recording) startScreenWatch();
+      if (mode === "livecoding") {
+        openCard(false);
+        if (typeof api.showLiveCoding === "function") {
+          try { await api.showLiveCoding(state.lastCodeGuide || ""); } catch { /* ignore */ }
+        }
+      } else {
+        if (typeof api.hideLiveCoding === "function") api.hideLiveCoding();
+        openCard(true);
+        showInsights();
+      }
     };
   });
 
@@ -1135,6 +1296,7 @@ function bind() {
   $("mClip").onchange = async () => {
     state.settings = await api.setSettings({ includeClipboard: $("mClip").checked });
   };
+  if ($("mQuit")) $("mQuit").onclick = () => { stopSession(); api.quit(); };
 
   $("chipSay").onclick = () => assist();
   $("chipFollowup").onclick = () => runFollowups();
@@ -1149,7 +1311,7 @@ function bind() {
   $("chipTranscript").onclick = () => { openCard(true); showTranscript(!state.transcriptOpen); };
   $("chipShot").onclick = screenAsk;
 
-  $("ansMain").addEventListener("click", async (e) => {
+  $("answer").addEventListener("click", async (e) => {
     const btn = e.target.closest(".copy-blk");
     if (!btn) return;
     const code = state.codeBlocks[Number(btn.dataset.idx)] || "";
@@ -1159,6 +1321,7 @@ function bind() {
   $("btnMore").onclick = () => { if (state.last && state.last.more) state.last.more(); };
   $("btnCopy").onclick = async () => { if (state.last) toast((await copyText(state.last.text)) ? "Copiado." : "Não copiei.", 1500); };
   $("btnCopyCode").onclick = async () => { if (state.lastCode) toast((await copyText(state.lastCode)) ? "Código copiado." : "Não copiei.", 1500); };
+  if ($("btnClearThread")) $("btnClearThread").onclick = () => clearThread();
   $("btnShotSend").onclick = shotSend;
   $("btnShotCancel").onclick = shotCancel;
 
@@ -1203,20 +1366,9 @@ function bind() {
   };
 
   api.onHotkey((n) => {
-    if (n === "assist") assist();
-    else if (n === "research") researchTopic();
+    if (n && typeof n === "object" && n.name === "codeAsk") { runLiveCode(n.prompt || ""); return; }
+    if (n === "assist" && state.recording) $("chipSay").click();
     else if (n === "code") runLiveCode();
-    else if (n === "conversation") setConversationMode(!state.conversationMode);
-    else if (n === "smart") {
-      if (currentMode() === "livecoding") runLiveCode();
-      else assist();
-    }
-    else if (n === "record") toggleStart();
-    else if (n === "screen") screenAsk();
-    else if (n === "clickthrough") {
-      state.clickThrough = !state.clickThrough;
-      $("ctBadge").classList.toggle("hidden", !state.clickThrough);
-    }
   });
 
   api.onMeetingStop((info) => {
@@ -1237,23 +1389,7 @@ function bind() {
     syncProtectionUi();
   });
 
-  document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.isComposing) return;
-    const el = document.activeElement;
-    const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
-    if (e.key === "Enter" && state.shotPending && !typing) { e.preventDefault(); shotSend(); return; }
-    if (e.altKey && !typing && (e.key === "f" || e.key === "F")) { e.preventDefault(); runFollowups(); return; }
-    if (e.altKey && !typing && (e.key === "r" || e.key === "R")) { e.preventDefault(); runRecap(); return; }
-    if (e.altKey && (e.key === "s" || e.key === "S")) { e.preventDefault(); assist(); return; }
-    if (e.altKey && (e.key === "p" || e.key === "P")) { e.preventDefault(); researchTopic(); return; }
-    if (e.altKey && (e.key === "c" || e.key === "C")) { e.preventDefault(); runLiveCode(); return; }
-    if (e.key !== "Escape") return;
-    if (state.shotPending) { shotCancel(); return; }
-    if (!$("menu").classList.contains("hidden")) { $("menu").classList.add("hidden"); return; }
-    if (state.recording) return;
-    if (typing && el.value) { el.blur(); return; }
-    api.hide();
-  });
+
 
   api.onHotkeysFailed((l) => toast(`Atalho em uso por outro app: ${l.join(", ")}`, 6000));
 }

@@ -54,7 +54,7 @@ class Element {
 
 function loadRenderer() {
   const sourcePath = path.join(__dirname, "..", "renderer", "app.js");
-  const source = fs.readFileSync(sourcePath, "utf8").replace(/\n\(async \(\) => \{\n {2}bind\(\);[\s\S]*?\n\}\)\(\);\s*$/, "");
+  const source = fs.readFileSync(sourcePath, "utf8").replace(/\r\n/g, "\n").replace(/\n\(async \(\) => \{\n {2}bind\(\);[\s\S]*?\n\}\)\(\);\s*$/, "");
   const elements = new Map();
   const makeElement = (id) => {
     if (!elements.has(id)) elements.set(id, new Element(id === "view" ? "main" : "div", elements));

@@ -56,19 +56,9 @@ GEMINI_API_KEY=
 
 Cole de novo em **Ajustes** se preferir não usar arquivo.
 
-## Atalhos (painel)
+## Atalho de resposta
 
-| Atalho | Ação |
-| --- | --- |
-| Ctrl+Shift+Espaço ou Ctrl+\\ | Mostrar ou ocultar o painel (mantém a escuta ativa) |
-| Ctrl+Shift+R | Ouvir ou pausar |
-| Alt+S ou Ctrl+Shift+S | Sugestão de fala imediata sem roubar foco |
-| Alt+P | Consultar conceito/assunto mencionado ao vivo |
-| Alt+C | Analisar código/erro no Modo Código (tela + clipboard) |
-| Ctrl+Shift+Enter | Prévia manual da tela selecionada (Enter envia) |
-| Ctrl+Shift+T | Clique atravessa o painel |
-| Ctrl+Shift+setas | Mover o painel |
-| Esc | Fecha o painel se não estiver ouvindo |
+Durante uma reunião ativa, **Ctrl+Shift+Y** aciona o botão **Respostas** sem mudar o foco da janela atual. Ao parar a escuta, o HELIOS libera o atalho.
 
 Fechar a janela principal manda o HELIOS para a bandeja. Sair de verdade é pelo menu da bandeja.
 

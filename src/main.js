@@ -33,28 +33,7 @@ const isolatedTestHome = process.env.HELIOS_MOCK === "1" && process.env.HELIOS_T
   : "";
 if (isolatedTestHome) app.setPath("documents", path.join(isolatedTestHome, "Documents"));
 
-const HOTKEYS = {
-  "CommandOrControl+\\": "toggle",
-  "CommandOrControl+Shift+Space": "toggle",
-  "CommandOrControl+Shift+Enter": "screen",
-  "CommandOrControl+Shift+R": "record",
-  "CommandOrControl+Shift+T": "clickthrough",
-  "CommandOrControl+Shift+Up": "up",
-  "CommandOrControl+Shift+Down": "down",
-  "CommandOrControl+Shift+Left": "left",
-  "CommandOrControl+Shift+Right": "right",
-};
-const SESSION_HOTKEYS = {
-  "Alt+S": "assist",
-  "Alt+P": "research",
-  "Alt+C": "code",
-  "Alt+V": "conversation",
-  "Alt+PageUp": "codePrevious",
-  "Alt+PageDown": "codeNext",
-  "CommandOrControl+Alt+H": "codeHide",
-  "CommandOrControl+Alt+M": "codeClickThrough",
-  "CommandOrControl+Shift+S": "smart",
-};
+const SESSION_HOTKEYS = { "CommandOrControl+Shift+Y": "assist" };
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -74,7 +53,6 @@ function bootstrap() {
   let tray = null;
   let settings = null;
   let quitting = false;
-  let failedHotkeys = [];
   let meetingHost = null;
   let liveCoding = null;
 
@@ -133,7 +111,6 @@ function bootstrap() {
       else meetingWindow.showInactive();
     });
     meetingWindow.webContents.once("did-finish-load", () => {
-      if (failedHotkeys.length) meetingWindow.webContents.send("hotkeys-failed", failedHotkeys);
     });
     meetingWindow.webContents.on("will-navigate", rendererGuard.blockNavigation);
     meetingWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -182,6 +159,7 @@ function bootstrap() {
   }
 
   function createTray() {
+    if (tray && !tray.isDestroyed()) return;
     const image = nativeImage.createFromPath(iconFile("tray.png"));
     tray = new Tray(image.isEmpty() ? nativeImage.createEmpty() : image);
     tray.setToolTip(APP_NAME);
@@ -195,53 +173,20 @@ function bootstrap() {
     tray.on("click", () => showMain());
   }
 
-  function onHotkey(name) {
-    if (name === "codePrevious" || name === "codeNext") {
-      if (liveCoding) liveCoding.navigate(name === "codeNext" ? "next" : "previous");
+  function syncTrayVisibility(protectedOn) {
+    if (process.env.HELIOS_TEST_OFFSCREEN === "1") return;
+    if (protectedOn) {
+      if (tray && !tray.isDestroyed()) tray.destroy();
+      tray = null;
       return;
     }
-    if (name === "codeHide") {
-      if (liveCoding) liveCoding.hide();
-      return;
-    }
-    if (name === "codeClickThrough") {
-      if (liveCoding) liveCoding.toggleClickThrough();
-      return;
-    }
-    if (name === "toggle") {
-      if (meetingWindow && !meetingWindow.isDestroyed() && meetingWindow.isVisible()) {
-        closeMeetingWindow(meetingWindow, { stop: false });
-      } else {
-        openMeeting({ focus: false });
-      }
-      return;
-    }
-    const target = openMeeting({ focus: false });
-    if (!target) return;
-    if (name === "up" || name === "down" || name === "left" || name === "right") {
-      const [x, y] = target.getPosition();
-      const step = 60;
-      const delta = { up: [0, -step], down: [0, step], left: [-step, 0], right: [step, 0] }[name];
-      target.setPosition(x + delta[0], y + delta[1]);
-      return;
-    }
-    if (name === "clickthrough") {
-      target._heliosClickThrough = !target._heliosClickThrough;
-      target.setIgnoreMouseEvents(Boolean(target._heliosClickThrough), { forward: true });
-    }
-    target.webContents.send("hotkey", name);
+    createTray();
   }
 
-  function registerHotkeys() {
-    const failed = [];
-    for (const [accel, name] of Object.entries(HOTKEYS)) {
-      try {
-        if (!globalShortcut.register(accel, () => onHotkey(name))) failed.push(accel);
-      } catch {
-        failed.push(accel);
-      }
+  function onHotkey(name) {
+    if (sessionHotkeysOn && meetingWindow && !meetingWindow.isDestroyed()) {
+      meetingWindow.webContents.send("hotkey", name);
     }
-    return failed;
   }
 
   let sessionHotkeysOn = false;
@@ -309,6 +254,7 @@ function bootstrap() {
       mock: process.env.HELIOS_MOCK === "1",
       applyScreenProtection: (enabled) => {
         applyProtectionToWindows(BrowserWindow.getAllWindows(), enabled);
+        syncTrayVisibility(Boolean(enabled));
         if (meetingWindow && !meetingWindow.isDestroyed()) meetingWindow.webContents.send("settings:contentProtection", Boolean(enabled));
       },
     });
@@ -323,6 +269,13 @@ function bootstrap() {
       return { ok: Boolean(win) };
     });
     ipcMain.handle("livecoding:open", (_event, guide) => liveCoding.open(guide, settings.get("liveCodingOpacity")));
+    ipcMain.on("livecoding:stream", (_event, payload) => liveCoding.updateStream(payload));
+    ipcMain.on("livecoding:refresh", () => {
+      if (meetingWindow && !meetingWindow.isDestroyed()) meetingWindow.webContents.send("hotkey", "code");
+    });
+    ipcMain.on("livecoding:ask", (_event, prompt) => {
+      if (meetingWindow && !meetingWindow.isDestroyed()) meetingWindow.webContents.send("hotkey", { name: "codeAsk", prompt: String(prompt || "") });
+    });
     ipcMain.on("livecoding:opacity", (_event, value) => {
       const opacity = liveCoding.setOpacity(value);
       settings.update({ liveCodingOpacity: opacity });
@@ -346,8 +299,7 @@ function bootstrap() {
     }));
 
     createMainWindow();
-    if (process.env.HELIOS_TEST_OFFSCREEN !== "1") createTray();
-    failedHotkeys = registerHotkeys();
+    syncTrayVisibility(settings.get("contentProtection") !== false);
     app.on("second-instance", () => showMain());
     app.on("before-quit", () => {
       quitting = true;
